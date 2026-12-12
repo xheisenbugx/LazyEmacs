@@ -135,3 +135,50 @@ Verification on the same isolated macOS/Emacs setup: full suite **168 ERT +
 native compilation covers the same 29 non-mail modules. The new CI run and
 independent re-review are pending. Original platform/GUI/mail and locking-race
 limitations above still apply; no additional performance claim is made.
+
+## Local process probing follow-up
+
+Reviewed pre-fix head: `59657f6b514131910364aabed5aaf026c48e3fdc`.
+Emacs 31.1's actual `process-attributes` documentation says a remote
+`default-directory` selects the remote host and an unsupported API returns
+nil. An offline synthetic file-name handler intercepted the real primitive
+with operation `process-attributes`; no remote connection or remote command
+was made. Thus both review findings were confirmed, not merely inferred.
+
+Before the fix, five offline regressions failed: the helper invoked the remote
+handler, treated unsupported nil results and empty command names as stale,
+did not confirm local API support before declaring a PID absent, and probed
+even without an available local context. A session regression also failed
+because unknown ownership was discarded. The direct primitive-dispatch test
+passed before and after, establishing that the synthetic setup exercises the
+actual Emacs behavior.
+
+The helper now selects an existing absolute local temporary or invocation
+directory, rejecting relative/tilde names and file-handler-backed candidates
+without expanding them remotely. The target PID and own-PID support probe run
+under that local binding. Nil target attributes mean stale only when the same
+API can inspect our own process; otherwise the result is unknown. Empty
+command names are unknown too. Missing safe local context returns unknown
+without probing. Session and doctor tests agree that unknown locks remain
+owned and cannot be overwritten.
+
+The stale-lock/doctor fixtures explicitly simulate a supported API instead
+of assuming every platform supplies it. The real child-process lifecycle
+test now skips on systems without working Emacs process metadata; synthetic
+tests still exercise unsupported behavior. This is a portability adjustment
+to the tests, not a claim that unsupported systems can detect dead owners.
+
+Final isolated macOS verification: **175 ERT + 4 Python tests passed, zero
+skipped**; syntax/read checks and project byte compilation passed without
+warnings. Explicit native compilation again passed for 29 non-mail modules
+without warnings; optional mu4e/mail remains skipped. All Emacs execution
+used the disposable home/config/cache/package setup described above.
+
+Previous CI run `48930525752` finished with all three offline jobs and Linux
+and Windows integration passing. macOS integration aborted in `sesh-tests.el`
+after `Fetch dir data failed with error: (error Selecting deleted buffer)`
+and `error in process sentinel: End of file during parsing`. Local complete
+runs did not reproduce this asynchronous directory-fetch failure; no speculative
+Dirvish change was made. The next CI run and independent review must verify
+the pushed revision, including whether that macOS failure recurs. GUI, other
+interactive scenarios, and atomic-locking limitations remain unchanged.
