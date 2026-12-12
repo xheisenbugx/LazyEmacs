@@ -109,14 +109,21 @@ jobs:
         run: '"Windows integration failed. Inspect the failing step above." >> $env:GITHUB_STEP_SUMMARY'
       - name: Report installed package drift
         run: emacs -Q --batch --load scripts/verify-lock.el --report
-      - name: Terminal and graphical client checks
+      - name: Terminal check
         if: runner.os == 'Linux'
         run: |
-          TERM=xterm-256color timeout 60 script -qec 'stty rows 24 cols 80 && emacs -nw --init-directory "$PWD" -l scripts/smoke.el' /dev/null
-          timeout 90 xvfb-run -a bash -ec '
+          TERM=xterm-256color timeout 60 script -qec 'stty rows 24 cols 80 && emacs -nw --init-directory . -l scripts/smoke.el' /dev/null
+      # setup-emacs provides Nix and a terminal-only Emacs. Use the X11
+      # build of 31.1 for both the daemon and its client under Xvfb.
+      - name: Graphical client check
+        if: runner.os == 'Linux'
+        run: |
+          nix --extra-experimental-features 'nix-command flakes' shell \
+            github:NixOS/nixpkgs/19160084b0cc42000496021458929aa1b5c34f81#emacs31 \
+            --command timeout 90 xvfb-run -a bash -ec '
             emacs --init-directory "$PWD" --daemon=lazy-smoke
             trap "emacsclient -s lazy-smoke -e \"(kill-emacs)\"" EXIT
-            emacsclient -s lazy-smoke -c -n
+            emacsclient -s lazy-smoke -d "$DISPLAY" -c -n
             emacsclient -s lazy-smoke -e "(load-file \"$PWD/scripts/smoke.el\")"
           '
       - name: Check whitespace
