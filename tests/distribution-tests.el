@@ -165,4 +165,63 @@
         (should (string-match-p "alpha beta gamma" (error-message-string err)))
         (should (string-match-p "failed: alpha beta gamma" (car messages)))))))
 
+(ert-deftest lazyemacs/process-attributes-dispatches-through-directory-handler ()
+  ;; Exercise the actual primitive, not a stub: no TRAMP connection is opened.
+  (let* ((calls nil)
+         (default-directory "/ssh:offline.invalid:/tmp/")
+         (file-name-handler-alist
+          (list (cons "\\`/ssh:offline\\.invalid:"
+                      (lambda (operation &rest _)
+                        (push operation calls)
+                        (when (eq operation 'process-attributes)
+                          '((comm . "synthetic-emacs"))))))))
+    (should (equal (process-attributes (emacs-pid)) '((comm . "synthetic-emacs"))))
+    (should (equal calls '(process-attributes)))))
+
+(ert-deftest lazyemacs/process-status-never-dispatches-to-remote-handler ()
+  (let* ((calls nil)
+         (default-directory "/ssh:offline.invalid:/tmp/")
+         (file-name-handler-alist
+          (list (cons "\\`/ssh:offline\\.invalid:"
+                      (lambda (operation &rest _)
+                        (push operation calls)
+                        (when (eq operation 'process-attributes)
+                          '((comm . "synthetic-emacs"))))))))
+    (lazyemacs-emacs-process-status (emacs-pid))
+    (should-not calls)))
+
+(ert-deftest lazyemacs/process-status-unsupported-probes-are-unknown ()
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) nil)))
+    (should (eq (lazyemacs-emacs-process-status 123456789) 'unknown))))
+
+(ert-deftest lazyemacs/process-status-empty-command-is-unknown ()
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) '((comm . "")))))
+    (should (eq (lazyemacs-emacs-process-status 123456789) 'unknown))))
+
+(ert-deftest lazyemacs/process-status-absent-pid-is-stale-when-local-probes-work ()
+  (let ((default-directory "/ssh:offline.invalid:/tmp/") probed)
+    (cl-letf (((symbol-function 'process-attributes)
+               (lambda (pid)
+                 (push (cons pid default-directory) probed)
+                 (when (= pid (emacs-pid)) '((comm . "Emacs"))))))
+      (should (eq (lazyemacs-emacs-process-status 123456789) 'stale))
+      (should (equal (mapcar #'car (reverse probed)) (list 123456789 (emacs-pid))))
+      (dolist (probe probed)
+        (should-not (file-remote-p (cdr probe)))))))
+
+(ert-deftest lazyemacs/process-status-without-local-context-does-not-probe ()
+  (dolist (directory '(nil "relative/" "~/" "/ssh:offline.invalid:/tmp/"))
+    (let* ((temporary-file-directory directory)
+           (invocation-directory nil)
+           (dispatched nil)
+           (file-name-handler-alist
+            (list (cons "\\`/ssh:offline\\.invalid:"
+                        (lambda (&rest _) (setq dispatched t) nil))))
+           probed)
+      (cl-letf (((symbol-function 'process-attributes)
+                 (lambda (_) (setq probed t) '((comm . "Emacs")))))
+        (should (eq (lazyemacs-emacs-process-status 123456789) 'unknown))
+        (should-not probed)
+        (should-not dispatched)))))
+
 (ert-run-tests-batch-and-exit "lazyemacs/")

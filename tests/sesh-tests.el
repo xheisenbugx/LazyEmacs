@@ -142,6 +142,9 @@
                                "-Q" "--batch" "--eval" "(sleep-for 60)")))
 
 (ert-deftest lazyemacs-sesh/locks-protect-sessions-of-other-emacs ()
+  ;; The real-process lifecycle check needs OS metadata support.  Synthetic
+  ;; tests below cover conservative ownership when the API is unsupported.
+  (skip-unless (eq (lazyemacs-emacs-process-status (emacs-pid)) 'running))
   (lazyemacs-sesh-test
     (let ((root (lazyemacs-sesh-test-project "locked" "a.txt"))
           (owner (lazyemacs-sesh-test-owner)))
@@ -177,7 +180,9 @@
     (make-directory lazyemacs-sesh-directory t)
     (lazyemacs-sesh--write-file (lazyemacs-sesh--file "stale" ".lock")
                                 (list :pid 999999999 :host (system-name)))
-    (should-not (lazyemacs-sesh--lock-owner "stale"))
+    (cl-letf (((symbol-function 'process-attributes)
+               (lambda (pid) (when (= pid (emacs-pid)) '((comm . "Emacs"))))))
+      (should-not (lazyemacs-sesh--lock-owner "stale")))
     (lazyemacs-sesh--write-file (lazyemacs-sesh--file "garbage" ".lock") "not a lock")
     (should-not (lazyemacs-sesh--lock-owner "garbage"))
     ;; A lock from another machine cannot be checked, so it is respected.
@@ -869,6 +874,18 @@
 (ert-deftest lazyemacs-sesh/recycled-non-emacs-pid-is-not-an-owner ()
   (cl-letf (((symbol-function 'process-attributes) (lambda (_) '((comm . "python")))))
     (should-not (lazyemacs-sesh--pid-alive-p 123456789))))
+
+(ert-deftest lazyemacs-sesh/unknown-local-probes-preserve-locks-and-doctor-agrees ()
+  (lazyemacs-sesh-test
+    (lazyemacs-sesh--write-file (lazyemacs-sesh--file "unknown" ".lock")
+                              (list :pid 123456789 :host (system-name)))
+    (dolist (attributes '(nil ((comm . ""))))
+      (cl-letf (((symbol-function 'process-attributes) (lambda (_) attributes)))
+        (should (lazyemacs-sesh--lock-owner "unknown"))
+        (should-error (lazyemacs-sesh--lock "unknown") :type 'user-error)
+        (let ((report (with-output-to-string (lazyemacs-doctor-session-locks-section))))
+          (should (string-match-p "unknown (cannot check process here)" report))
+          (should-not (string-match-p "STALE" report)))))))
 
 (setq kill-emacs-hook nil)
 (ert-run-tests-batch-and-exit "lazyemacs-sesh/")

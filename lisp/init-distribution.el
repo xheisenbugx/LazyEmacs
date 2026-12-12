@@ -77,16 +77,35 @@ No grammars are downloaded automatically.  Restart after changing this option."
 
 (defun lazyemacs-emacs-process-status (pid)
   "Return `running', `stale', or `unknown' for a local Emacs PID.
-An absent process or a recycled non-Emacs PID is stale.  Failed probes and
-missing command metadata are unknown, so callers must preserve the lock.
+An absent process on a supported system or a recycled non-Emacs PID is stale.
+Failed probes and missing command metadata are unknown; preserve those locks.
+All probes use a local directory, even when called from a remote buffer.
 This uses Emacs process metadata without launching a program."
   (condition-case nil
-      (let* ((attributes (process-attributes pid))
-             (command (alist-get 'comm attributes)))
-        (cond ((null attributes) 'stale)
-              ((not (stringp command)) 'unknown)
-              ((string-match-p "emacs" (downcase command)) 'running)
-              (t 'stale)))
+      (let ((directory
+             (catch 'local
+               (dolist (candidate (list temporary-file-directory invocation-directory))
+                 ;; Do not expand relative names against a TRAMP directory or
+                 ;; ask a remote handler whether its directory exists.
+                 (when (and (stringp candidate) (file-name-absolute-p candidate)
+                            (not (string-prefix-p "~" candidate))
+                            (not (find-file-name-handler candidate 'process-attributes))
+                            (not (find-file-name-handler candidate 'file-directory-p)))
+                   (let ((default-directory candidate))
+                     (when (file-directory-p candidate) (throw 'local candidate))))))))
+        (if (not directory) 'unknown
+          (let* ((default-directory directory)
+                 (attributes (process-attributes pid))
+                 (command (alist-get 'comm attributes)))
+            (cond
+             ;; Nil also means the OS cannot provide process metadata.  Only
+             ;; infer absence if this same local API can see our own process.
+             ((null attributes)
+              (if (and (/= pid (emacs-pid)) (process-attributes (emacs-pid)))
+                  'stale 'unknown))
+             ((or (not (stringp command)) (equal command "")) 'unknown)
+             ((string-match-p "emacs" (downcase command)) 'running)
+             (t 'stale)))))
     (error 'unknown)))
 
 (defvar lazyemacs-strict-modules

@@ -127,7 +127,9 @@
           (write-region "123" nil (expand-file-name "unknown.lock" sessions))
           (cl-letf (((symbol-function 'call-process) (lambda (&rest _) (ert-fail "Launched tool")))
                     ((symbol-function 'process-file) (lambda (&rest _) (ert-fail "Launched tool")))
-                    ((symbol-function 'start-process) (lambda (&rest _) (ert-fail "Launched tool"))))
+                    ((symbol-function 'start-process) (lambda (&rest _) (ert-fail "Launched tool")))
+                    ((symbol-function 'process-attributes)
+                     (lambda (pid) (when (= pid (emacs-pid)) '((comm . "Emacs"))))))
             (lazyemacs-doctor))
           (with-current-buffer "*LazyEmacs Doctor*"
             (let ((text (buffer-string)))
