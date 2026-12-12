@@ -94,8 +94,10 @@ Session locks record both a host and a PID; a PID alone is not an owner."
                          (cond ((or (not (integerp pid)) (not (stringp host))) "unknown owner")
                                ((not (equal host (system-name))) "other host (cannot check here)")
                                ((eql pid (emacs-pid)) "this Emacs")
-                               ((process-attributes pid) "running")
-                               (t "STALE (process gone; safe to delete)")))))))))
+                               (t (pcase (lazyemacs-emacs-process-status pid)
+                                    ('running "running")
+                                    ('stale "STALE (no owning Emacs process)")
+                                    (_ "unknown (cannot check process here)")))))))))))
 
 (add-hook 'lazyemacs-doctor-sections #'lazyemacs-doctor-language-section)
 (add-hook 'lazyemacs-doctor-sections #'lazyemacs-doctor-session-locks-section 30)

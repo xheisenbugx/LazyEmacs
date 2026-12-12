@@ -852,6 +852,24 @@
       (should (get-buffer "*Warnings*"))
       (should-not (get-buffer-window "*Warnings*")))))
 
+(ert-deftest lazyemacs-sesh/unlock-checks-host-and-pid ()
+  (lazyemacs-sesh-test
+    (let ((file (lazyemacs-sesh--file "owned" ".lock")))
+      (lazyemacs-sesh--write-file file (list :pid (emacs-pid) :host "foreign.invalid"))
+      (lazyemacs-sesh--unlock "owned")
+      (should (file-exists-p file))
+      (lazyemacs-sesh--write-file file (list :pid (emacs-pid) :host (system-name)))
+      (lazyemacs-sesh--unlock "owned")
+      (should-not (file-exists-p file)))))
+
+(ert-deftest lazyemacs-sesh/process-probe-errors-preserve-ownership ()
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) (error "Probe denied"))))
+    (should (lazyemacs-sesh--pid-alive-p 123456789))))
+
+(ert-deftest lazyemacs-sesh/recycled-non-emacs-pid-is-not-an-owner ()
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) '((comm . "python")))))
+    (should-not (lazyemacs-sesh--pid-alive-p 123456789))))
+
 (setq kill-emacs-hook nil)
 (ert-run-tests-batch-and-exit "lazyemacs-sesh/")
 ;;; sesh-tests.el ends here

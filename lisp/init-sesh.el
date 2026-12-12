@@ -33,6 +33,7 @@
 (require 'project)
 (require 'url-util)
 (require 'project-tab-sessions)
+(require 'init-distribution)
 (require 'init-session)
 (require 'init-workspaces)
 
@@ -282,11 +283,9 @@ Names are percent-encoded, so every name maps to a portable file name."
 ;;; Locks
 
 (defun lazyemacs-sesh--pid-alive-p (pid)
-  "Return non-nil when PID is a running Emacs process on this host.
-Checking the command name keeps a recycled PID from pinning a lock."
-  (when-let* ((attributes (ignore-errors (process-attributes pid))))
-    (let ((command (alist-get 'comm attributes)))
-      (or (not command) (string-match-p "emacs" (downcase command))))))
+  "Return non-nil when local Emacs PID is running or cannot be checked.
+Preserve ownership when process metadata is unavailable."
+  (not (eq (lazyemacs-emacs-process-status pid) 'stale)))
 
 (defun lazyemacs-sesh--lock-owner (name)
   "Return the lock plist of NAME when another live Emacs owns it."
@@ -310,8 +309,10 @@ Checking the command name keeps a recycled PID from pinning a lock."
 
 (defun lazyemacs-sesh--unlock (name)
   "Release this Emacs's lock on session NAME."
-  (let ((file (lazyemacs-sesh--file name ".lock")))
-    (when (equal (plist-get (lazyemacs-sesh--read-file file) :pid) (emacs-pid))
+  (let* ((file (lazyemacs-sesh--file name ".lock"))
+         (lock (lazyemacs-sesh--read-file file)))
+    (when (and (equal (plist-get lock :pid) (emacs-pid))
+               (equal (plist-get lock :host) (system-name)))
       (delete-file file))))
 
 ;;; Serializing layouts

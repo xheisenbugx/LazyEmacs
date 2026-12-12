@@ -75,6 +75,20 @@ No grammars are downloaded automatically.  Restart after changing this option."
 (defvar lazyemacs-failed-modules nil
   "Modules that failed to load at startup, as (FEATURE . ERROR) entries.")
 
+(defun lazyemacs-emacs-process-status (pid)
+  "Return `running', `stale', or `unknown' for a local Emacs PID.
+An absent process or a recycled non-Emacs PID is stale.  Failed probes and
+missing command metadata are unknown, so callers must preserve the lock.
+This uses Emacs process metadata without launching a program."
+  (condition-case nil
+      (let* ((attributes (process-attributes pid))
+             (command (alist-get 'comm attributes)))
+        (cond ((null attributes) 'stale)
+              ((not (stringp command)) 'unknown)
+              ((string-match-p "emacs" (downcase command)) 'running)
+              (t 'stale)))
+    (error 'unknown)))
+
 (defvar lazyemacs-strict-modules
   (or noninteractive (and (getenv "LAZYEMACS_STRICT") t))
   "Non-nil makes a module load error abort startup instead of being skipped.

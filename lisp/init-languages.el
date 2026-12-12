@@ -87,11 +87,13 @@ so batch bootstrap cannot report success after a failed build."
                    (message "Grammar %s failed: %s" language
                             (error-message-string err)))))))
     (lazyemacs-refresh-language-modes)
+    (setq installed (nreverse installed)
+          failed (nreverse failed))
     (message "Grammars installed: %s%s"
-             (if installed (string-join (mapcar #'symbol-name (nreverse installed)) " ")
+             (if installed (string-join (mapcar #'symbol-name installed) " ")
                "none needed")
              (if failed (format "; failed: %s (see *Messages*)"
-                                (string-join (mapcar #'symbol-name (reverse failed)) " "))
+                                (string-join (mapcar #'symbol-name failed) " "))
                ""))
     (when failed
       (user-error "Grammars unavailable: %s (see *Messages* for build errors)"
