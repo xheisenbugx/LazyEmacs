@@ -27,8 +27,10 @@ python3 scripts/test.py --offline-only            # no packages needed
 LAZYEMACS_TEST_SUITE=lazyvim-keymap-tests.el emacs -Q --batch --load scripts/integration.el
 ```
 
-Tests use disposable state and refuse to download packages. Install packages
-once with `emacs --batch --load scripts/bootstrap.el --grammars`.
+The runner uses disposable home, XDG, and editor state directories and refuses
+to download packages. The Python tooling regressions run in both modes; run them
+alone with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+Install packages once with `emacs --batch --load scripts/bootstrap.el --grammars`.
 
 ### Changing keys
 

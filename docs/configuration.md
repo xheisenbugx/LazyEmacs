@@ -26,7 +26,7 @@ cp -n examples/config.el user/config.el
 | File | Loaded | Put here |
 |---|---|---|
 | `user/early.el` | Before packages and modules | `lazyemacs-*` options, fonts, theme, feature switches |
-| `user/custom.el` | Right after `early.el` | Settings saved through `M-x customize` |
+| `user/custom.el` | After `early.el`, then again after modules | Settings saved through `M-x customize` |
 | `user/config.el` | Last | Keys, hooks, extra packages, overrides |
 | `user/extras.eld` | Written by `M-x lazyemacs-extras` | The [extras](#extras) you enabled (data, not code) |
 
@@ -216,6 +216,7 @@ init.el                  checks Emacs ≥ 31.1, then loads in order:
   init-mail              only with lazyemacs-enable-mail
   init-lock, init-doctor package lockfile, extra doctor sections
   init-extras            enabled extras from lisp/extras/
+  user/custom.el         reapply saved Customize values
   user/config.el         your overrides
 ```
 
@@ -237,6 +238,8 @@ init.el                  checks Emacs ≥ 31.1, then loads in order:
 | `init-tools` | Ghostel terminals, TRAMP |
 | `init-tasks` | Project tasks and focused tests |
 | `init-session` | Desktop save/restore, zoom |
+| `init-sesh` | Per-session persistence, locks, trusted project layouts, session picker |
+| `init-agents` | Session-owned coding agent terminals and status |
 | `init-org` | Org, agenda, capture |
 | `init-local-actions` | Backslash actions in result buffers |
 | `init-lock` | Package lockfile: status, update, restore |
@@ -255,7 +258,8 @@ keeps the editor responsive while packages install or update.
 | `etc/` | Generated package configuration and your snippets |
 | `user/` | Your configuration |
 
-All four are ignored by Git. `var/` contains file names, command history, and
-the kill ring, so treat it as private. Backups and auto-saves go to
+All four are ignored by Git. `var/` contains file names and command history,
+so treat it as private. The default configuration does not persist the kill
+ring. Backups and auto-saves go to
 `var/backups/` and `var/auto-save/`; recover with `M-x recover-file` or
 `M-x recover-session`.

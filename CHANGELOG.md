@@ -4,6 +4,19 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ## Unreleased
 
+### Reliability review
+
+- Source exports include the optional extras, package lock, shell launcher,
+  contributor instructions, and Python tooling tests.
+- Tests use temporary home and XDG directories, clear inherited check controls,
+  and run the Python tooling regressions even in offline-only mode.
+- Grammar installation verifies that parsers are available and reports failure
+  to batch callers after trying every requested language.
+- Session renaming checks both source and destination locks before changing
+  saved files, tabs, or buffer ownership.
+- The doctor preserves host information in session locks instead of declaring
+  another machine's lock stale based on a local process check.
+
 ### Sessions, the sesh way
 
 - **One picker for everything** (`s-p`, `SPC TAB g`, `SPC p p`, `SPC f p`):
