@@ -6,6 +6,13 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ### Reliability review
 
+- Source archives always use POSIX paths and mark the shell launcher executable,
+  including when exported from Windows; other source modes are preserved.
+- Python tooling checks receive the same isolated environment as Emacs checks
+  and cannot write bytecode caches into the source tree.
+- Unlocking sessions requires both this host and PID; doctor and session locks
+  share a conservative liveness check that preserves locks on probe errors.
+- Grammar failure summaries and errors preserve the requested language order.
 - Source exports include the optional extras, package lock, shell launcher,
   contributor instructions, and Python tooling tests.
 - Tests use temporary home and XDG directories, clear inherited check controls,

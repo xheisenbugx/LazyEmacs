@@ -97,3 +97,41 @@ same unloaded deferred features.
   included in the existing top-level module byte/native compilation loops.
 - Distribution licensing remains an owner decision. No license was invented,
   package implementation copied, merge performed, or auto-merge enabled.
+
+## Independent review follow-up
+
+The follow-up starts from PR head `ddb69c4c5c416178efc84cbbd9a105579f03edfd`.
+CI run `48929571832` passed both Linux and both macOS jobs; both Windows
+jobs failed on archive path expectations. All implementation regressions below
+were reproduced on the unchanged pre-fix PR implementation, before fixes.
+Using the pre-fix PR rather than original main is intentional: export and
+runner coverage were added by this PR, and the review concerns that revision.
+
+- A Windows-style pathlib fixture produced backslash archive member names;
+  a source launcher explicitly chmodded to 0644 remained non-executable in
+  the archive. Export now uses POSIX names and forces only the launcher to
+  0755. A non-launcher 0640 fixture verifies preserved modes on Unix; Windows
+  cannot represent that group-permission distinction. Expectations use POSIX
+  paths too. This simulation supplements, rather than substitutes for, CI.
+- A same-PID lock from another host was deleted by session unlock. The
+  regression now verifies both foreign-lock preservation and own-lock removal.
+- The doctor treated recycled Python PIDs as live owners, while session code
+  treated process-probe errors as dead owners. One lightweight helper in the
+  distribution module now returns running, stale, or unknown; both consumers
+  preserve unknown ownership. Tests cover Emacs/non-Emacs metadata, missing
+  command metadata, and probe errors. No eager session or package loading was
+  added to the offline doctor.
+- A three-language failure reported declaration order in the summary but
+  reversed order in the error. Both now use lists normalized once after the
+  install loop; the regression checks both strings.
+- The runner's Python subprocess inherited the original home. Python and Emacs
+  now use the same isolation helper with separate temporary directories. Tests
+  inspect HOME, XDG paths, USERPROFILE, APPDATA, LOCALAPPDATA, GNUPGHOME and
+  clearing of LAZYEMACS_USER_DIR, EMACSLOADPATH, EMACSDATA, EMACSDOC and test
+  controls. Python runs with `-B` and inherited bytecode suppression for children.
+
+Verification on the same isolated macOS/Emacs setup: full suite **168 ERT +
+4 Python tests**, syntax checks and warning-free byte compilation; explicit
+native compilation covers the same 29 non-mail modules. The new CI run and
+independent re-review are pending. Original platform/GUI/mail and locking-race
+limitations above still apply; no additional performance claim is made.
