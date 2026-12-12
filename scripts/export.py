@@ -8,8 +8,10 @@ ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("output", type=Path, help="New .tar.gz archive (must not exist)")
 args = parser.parse_args()
-files = [ROOT / name for name in ("init.el", "early-init.el", "README.md", ".gitignore", "CONTRIBUTING.md", "CHANGELOG.md")]
-for folder, pattern in (("lisp", "*.el"), ("examples", "*.el"), ("tests", "*.el"), ("scripts", "*.el"), ("scripts", "*.py"), ("docs", "*.md"),
+files = [ROOT / name for name in ("init.el", "early-init.el", "README.md", ".gitignore", "CONTRIBUTING.md", "CHANGELOG.md",
+                                "AGENTS.md", "lazyemacs-lock.eld", "bin/lazyemacs-connect")]
+for folder, pattern in (("lisp", "*.el"), ("lisp/extras", "*.el"), ("examples", "*.el"), ("tests", "*.el"), ("tests", "test_*.py"),
+                        ("scripts", "*.el"), ("scripts", "*.py"), ("docs", "*.md"),
                         (".github", "*.md"), (".github/workflows", "*.yml"), (".github/ISSUE_TEMPLATE", "*.yml")):
     files.extend(sorted((ROOT / folder).glob(pattern)))
 # Never follow a symlink out to a machine-specific file.
