@@ -35,7 +35,8 @@
                       treesit-extra-load-path (quote ,treesit-extra-load-path)
                       native-comp-jit-compilation nil
                       native-comp-enable-subr-trampolines nil)
-                (when (fboundp 'startup-redirect-eln-cache)
+                (when (and (fboundp 'startup-redirect-eln-cache)
+                           (boundp 'native-comp-eln-load-path))
                   (startup-redirect-eln-cache ,(expand-file-name "eln/" state)))
                 (setenv "LAZYEMACS_USER_DIR" ,user)
                 (setenv "LAZYEMACS_OFFLINE" "1")
@@ -98,6 +99,48 @@
                            nil (current-buffer) nil "-Q" "--batch" "--load" driver)))
               (unless (eq status 0) (ert-fail (buffer-string))))))
       (delete-directory state t))))
+
+(ert-deftest lazyemacs-examples/cache-setup-with-and-without-native-support ()
+  ;; Exercise the emitted cache setup, simulating the non-native boundary
+  ;; and using the real startup helper when native state exists.
+  (let (checked)
+    (cl-letf (((symbol-function 'call-process)
+               (lambda (_program _infile _destination _display &rest args)
+                 (let* ((driver (car (last args)))
+                        (form (with-temp-buffer
+                                (insert-file-contents driver)
+                                (read (current-buffer))))
+                        (setup (seq-find
+                                (lambda (expression)
+                                  (and (listp expression)
+                                       (string-match-p "startup-redirect-eln-cache"
+                                                       (prin1-to-string expression))))
+                                (cdr form))))
+                   (should setup)
+                   ;; Native builds cannot unbind this C variable.  Model the
+                   ;; non-native capability boundary and its actual CI error.
+                   (let ((real-boundp (symbol-function 'boundp)))
+                     (cl-letf (((symbol-function 'boundp)
+                                (lambda (symbol)
+                                  (and (not (eq symbol 'native-comp-eln-load-path))
+                                       (funcall real-boundp symbol))))
+                               ((symbol-function 'startup-redirect-eln-cache)
+                                (lambda (_directory)
+                                  (signal 'void-variable '(native-comp-eln-load-path)))))
+                       (eval setup t)))
+                   ;; When native state exists, keep redirecting the real cache.
+                   (when (boundp 'native-comp-eln-load-path)
+                     (let ((original native-comp-eln-load-path))
+                       (unwind-protect
+                           (progn
+                             (eval setup t)
+                             (should (equal (car native-comp-eln-load-path)
+                                            (expand-file-name "eln/" (file-name-directory driver)))))
+                         (setq native-comp-eln-load-path original))))
+                   (setq checked t)
+                   0))))
+      (funcall (ert-test-body (ert-get-test 'lazyemacs-examples/disposable-startup))))
+    (should checked)))
 
 (setq kill-emacs-hook nil)
 (ert-run-tests-batch-and-exit "lazyemacs-examples/")

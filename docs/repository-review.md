@@ -281,3 +281,42 @@ LSP session was performed, and no new startup speedup is claimed.
 The next feature-branch CI run must verify the targeted macOS repair and the
 new examples on all three platforms; six green checks and independent review
 are still required. The PR remains draft.
+
+## Example harness on builds without native compilation
+
+Run `48933379008` finished with both Windows jobs and all three offline jobs
+passing. Ubuntu integration (`150500797266`) and macOS integration
+(`150500797308`) failed only `examples-tests.el`, before loading either the
+example settings or distribution init. Both failed in the emitted child
+script's `startup-redirect-eln-cache` call with
+`void-variable native-comp-eln-load-path`. All 39 session tests passed on
+macOS, including the real gated fetch, so the previous lifecycle repair now
+has a successful macOS CI result. There was no new session failure.
+
+The actual Emacs startup helper is defined even without native compilation;
+its body reads and replaces `native-comp-eln-load-path` without a capability
+guard. Checking only whether the function exists was therefore insufficient.
+The harness now also requires that native cache state is bound. A build
+without it still executes the entire examples startup and every behavior
+assertion; only inapplicable native-cache redirection is omitted. Temporary
+HOME/XDG/platform/user state and disabled compilation remain unchanged.
+
+The regression inspects the actual emitted child script, simulates the
+non-native capability boundary, and raises the same void-variable error if
+the redirection API is wrongly invoked. It failed against the unchanged
+`be1e905` harness before the guard and passes afterward. A native-capable
+branch invokes the real helper and verifies the first cache path points
+inside the disposable directory. This is a local simulation of the non-native
+boundary, not a claim that the local Emacs binary lacks native compilation:
+its built-in C variable cannot be unbound. The Ubuntu/macOS CI failures supply
+the actual non-native evidence. Original main has neither this example
+harness nor a call to this cache helper, so there is no production defect to
+reproduce on main and no production code change.
+
+After this guard, the isolated full runner passed **178 ERT + 4 Python tests,
+zero skipped**, including both example tests, syntax/read checks and
+warning-free project byte compilation. Explicit native compilation passed
+all 29 non-mail modules without warnings; optional mu4e remains excluded.
+`git diff --check` passed. Fresh cross-platform CI and independent re-review
+remain pending; the PR stays draft and existing interactive-validation gaps
+are unchanged.

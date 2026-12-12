@@ -6,6 +6,9 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ### Reliability review
 
+- Run the complete example startup checks on Emacs builds without native
+  compilation, while retaining isolated native caches on supported builds.
+
 - Add tested practical configuration examples for startup options, extras,
   personal keys, Python mode and a notes session, linked from the guides.
 
