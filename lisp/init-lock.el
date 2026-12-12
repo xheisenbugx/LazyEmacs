@@ -426,6 +426,17 @@ anything, and refuses while `lazyemacs-offline' is set."
             (princ "Restore results (restart Emacs to load restored packages)\n\n")
             (dolist (line results) (princ (concat "  " line "\n")))))))))
 
+(defun lazyemacs-lock-verify (&optional report-only)
+  "List every difference and fail unless REPORT-ONLY or the lock matches."
+  (let* ((locked (or (lazyemacs-lock-read) (error "Missing or empty package lock")))
+         (diff (lazyemacs-lock-diff locked (lazyemacs-lock-installed))))
+    (pcase-dolist (`(,status ,name ,expected ,actual) diff)
+      (message "%s %s   expected %s   installed %s" status name
+               (lazyemacs-lock--describe expected) (lazyemacs-lock--describe actual)))
+    (cond ((not diff) (message "Verified %d locked packages" (length locked)))
+          (report-only (message "%d package differences" (length diff)))
+          (t (error "%d package differences from %s" (length diff) lazyemacs-lock-file)))))
+
 ;;; Updating, the lazy.nvim way
 
 (defun lazyemacs-update-packages ()

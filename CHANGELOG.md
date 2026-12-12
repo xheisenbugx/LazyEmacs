@@ -4,6 +4,24 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ## Unreleased
 
+### Projects, editing and recovery
+
+- Protect saved sessions during concurrent access, rename collisions and
+  partial restores. Add named snapshots, automatic versions, remote reconnect
+  buttons and project trust review. See the [upgrade notes](docs/migration.md).
+- Put recent sessions first on the dashboard. Add keyboard navigation, a
+  guided tour, searchable commands, session previews and startup profiling.
+- Detect workspace package managers, show test results, browse test cases,
+  select debug profiles and capture project tasks in Org.
+- Track agent status capabilities, resume Codex by ID and retain stopped
+  tasks when worktree cleanup fails. Add optional private task history.
+- Add Extras presets and retry, text labels, theme-aware TODO faces, GC
+  presets, large-file guards and buffer-specific Doctor suggestions.
+- Separate session, agent, language and formatting modules. Refresh the
+  package lock and add strict bootstrap, dependency checks, workflow timings
+  and terminal and graphical client smoke tests.
+- Distribute LazyEmacs under [GPL-3.0-or-later](LICENSE).
+
 ### Reliability review
 
 - Add sanitized lifecycle diagnostics to the real-child session lock test

@@ -24,6 +24,15 @@
   "Return non-nil in a supported editable results buffer."
   (derived-mode-p 'grep-edit-mode 'occur-edit-mode 'wdired-mode))
 
+(defvar-local my/local-actions--before nil)
+
+(defun my/local-actions--ticks ()
+  "Snapshot the modification counters of visited files."
+  (let (files)
+    (dolist (buffer (buffer-list) files)
+      (when (buffer-file-name buffer)
+        (push (cons buffer (buffer-chars-modified-tick buffer)) files)))))
+
 (defun my/local-actions-edit ()
   "Edit grep results, Occur matches, or Dired names using native commands."
   (interactive)
@@ -35,19 +44,28 @@
     (require 'wdired)
     (wdired-change-to-wdired-mode))
    (t (user-error "Export to grep, Occur, or Dired before editing")))
+  (setq my/local-actions--before (my/local-actions--ticks))
   (my/local-actions-mode 1)
   (evil-normal-state))
 
 (defun my/local-actions-finish ()
   "Finish editing results, without implying rollback or saving source files."
   (interactive)
-  (cond
-   ((derived-mode-p 'grep-edit-mode) (grep-edit-save-changes))
-   ((derived-mode-p 'occur-edit-mode) (occur-cease-edit))
-   ((derived-mode-p 'wdired-mode) (wdired-finish-edit))
-   (t (user-error "This buffer is not editing results")))
-  (my/local-actions-mode 1)
-  (evil-normal-state))
+  (let ((before my/local-actions--before)
+        (files (derived-mode-p 'grep-edit-mode 'occur-edit-mode)))
+    (cond
+     ((derived-mode-p 'grep-edit-mode) (grep-edit-save-changes))
+     ((derived-mode-p 'occur-edit-mode) (occur-cease-edit))
+     ((derived-mode-p 'wdired-mode) (wdired-finish-edit))
+     (t (user-error "This buffer is not editing results")))
+    (my/local-actions-mode 1)
+    (evil-normal-state)
+    (when files
+      (let ((count 0))
+        (pcase-dolist (`(,buffer . ,tick) (my/local-actions--ticks))
+          (when (and (buffer-modified-p buffer) (not (equal tick (alist-get buffer before))))
+            (setq count (1+ count))))
+        (message "%d file buffer(s) changed during editing. Review and save explicitly" count)))))
 
 (defun my/local-actions-refresh ()
   "Refresh browsing results, refusing to interrupt an edit session."

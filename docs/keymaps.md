@@ -123,6 +123,8 @@ appears only when `lazyemacs-enable-mail` is set.
 | Keys | Action |
 |---|---|
 | <kbd>SPC a a</kbd> | Toggle agent |
+| <kbd>SPC a C</kbd> | Compare agent branches |
+| <kbd>SPC a I</kbd> | Set Codex conversation ID |
 | <kbd>SPC a c</kbd> | Commit, push and open PR |
 | <kbd>SPC a d</kbd> | Detach (hide) agent |
 | <kbd>SPC a f</kbd> | Send file |
@@ -184,6 +186,7 @@ appears only when `lazyemacs-enable-mail` is set.
 | <kbd>SPC d L</kbd> | Log point |
 | <kbd>SPC d o</kbd> | Step out |
 | <kbd>SPC d O</kbd> | Step over |
+| <kbd>SPC d g</kbd> | Project debug profiles |
 | <kbd>SPC d P</kbd> | Pause |
 | <kbd>SPC d r</kbd> | Toggle REPL |
 | <kbd>SPC d s</kbd> | Session |
@@ -251,6 +254,10 @@ appears only when `lazyemacs-enable-mail` is set.
 | Keys | Action |
 |---|---|
 | <kbd>SPC h c</kbd> | Command |
+| <kbd>SPC h ?</kbd> | Guided tour |
+| <kbd>SPC h a</kbd> | Search leader commands |
+| <kbd>SPC h I</kbd> | Inspect setting |
+| <kbd>SPC h P</kbd> | Startup profile |
 | <kbd>SPC h D</kbd> | LazyEmacs doctor |
 | <kbd>SPC h f</kbd> | Function |
 | <kbd>SPC h i</kbd> | Info manuals |
@@ -302,6 +309,8 @@ appears only when `lazyemacs-enable-mail` is set.
 | <kbd>SPC o a</kbd> | Agenda |
 | <kbd>SPC o c</kbd> | Capture |
 | <kbd>SPC o d</kbd> | Daily dashboard |
+| <kbd>SPC o p</kbd> | Capture project task |
+| <kbd>SPC o s</kbd> | Search notes |
 | <kbd>SPC o l</kbd> | Store link |
 
 ### <kbd>SPC p</kbd> Projects (also <kbd>C-c p</kbd>)
@@ -313,6 +322,7 @@ appears only when `lazyemacs-enable-mail` is set.
 | <kbd>SPC p d</kbd> | Dired |
 | <kbd>SPC p f</kbd> | Find file |
 | <kbd>SPC p k</kbd> | Kill buffers |
+| <kbd>SPC p w</kbd> | Workspace overview |
 | <kbd>SPC p p</kbd> | Projects and sessions |
 | <kbd>SPC p s</kbd> | Search |
 
@@ -320,7 +330,7 @@ appears only when `lazyemacs-enable-mail` is set.
 
 | Keys | Action |
 |---|---|
-| <kbd>SPC q d</kbd> | Don't save current session |
+| <kbd>SPC q d</kbd> | Pause all session saving |
 | <kbd>SPC q f</kbd> | Private config |
 | <kbd>SPC q i</kbd> | Import old desktop |
 | <kbd>SPC q l</kbd> | Restore last session |
@@ -328,6 +338,9 @@ appears only when `lazyemacs-enable-mail` is set.
 | <kbd>SPC q q</kbd> | Quit all |
 | <kbd>SPC q r</kbd> | Reload module |
 | <kbd>SPC q s</kbd> | Restore session |
+| <kbd>SPC q v</kbd> | Snapshot session |
+| <kbd>SPC q V</kbd> | Recover session or layout |
+| <kbd>SPC q t</kbd> | Review and revoke trust |
 | <kbd>SPC q S</kbd> | Save session |
 
 ### <kbd>SPC r</kbd> Run tasks (also <kbd>C-c r</kbd>)
@@ -379,6 +392,8 @@ appears only when `lazyemacs-enable-mail` is set.
 | Keys | Action |
 |---|---|
 | <kbd>SPC t l</kbd> | Run last |
+| <kbd>SPC t e</kbd> | Explore tests |
+| <kbd>SPC t F</kbd> | Rerun failures (pytest or Jest) |
 | <kbd>SPC t o</kbd> | Show output |
 | <kbd>SPC t r</kbd> | Run nearest |
 | <kbd>SPC t S</kbd> | Stop |

@@ -94,20 +94,26 @@ stored in user/extras.eld and load in addition to these."
   "Load extra NAME now; signal an error if no such extra exists."
   (lazyemacs-extras--check name)
   (load (expand-file-name (symbol-name name) lazyemacs-extras-directory) nil 'nomessage)
+  (setq lazyemacs-failed-extras (assq-delete-all name lazyemacs-failed-extras))
   (cl-pushnew name lazyemacs-extras-loaded))
+
+(defun lazyemacs-extras--try (name)
+  "Load NAME and keep the latest error available for diagnosis and retry."
+  (condition-case err
+      (progn (lazyemacs-extras-load name) t)
+    (error
+     (setf (alist-get name lazyemacs-failed-extras) (error-message-string err))
+     (display-warning 'lazyemacs
+                      (format "Extra %s failed. Retry with r in Extras. %s"
+                              name (error-message-string err)) :error)
+     nil)))
 
 (defun lazyemacs-load-extras ()
   "Load every enabled extra, reporting failures without stopping startup."
   (dolist (name (condition-case err (lazyemacs-extras-enabled)
                   (error (display-warning 'lazyemacs (error-message-string err) :error)
                          lazyemacs-extras)))
-    (condition-case err
-        (lazyemacs-extras-load name)
-      (error
-       (push (cons name (error-message-string err)) lazyemacs-failed-extras)
-       (display-warning 'lazyemacs
-                        (format "Extra `%s' was not loaded: %s" name (error-message-string err))
-                        :error)))))
+    (lazyemacs-extras--try name)))
 
 (defun lazyemacs-extras-toggle (name)
   "Enable extra NAME, or disable it if enabled, and save the selection.
@@ -119,16 +125,37 @@ Return non-nil when NAME is now enabled."
            (user-error "`%s' is enabled by `lazyemacs-extras' in user/early.el; remove it there" name))
           ((memq name saved)
            (lazyemacs-extras-save (delq name saved))
+           (setq lazyemacs-failed-extras (assq-delete-all name lazyemacs-failed-extras))
            (message "Disabled extra `%s'; restart Emacs to unload it" name)
            nil)
           (t
            (lazyemacs-extras-save (cons name saved))
-           (condition-case err
-               (progn (lazyemacs-extras-load name)
-                      (message "Enabled extra `%s'" name))
-             (error (message "Enabled extra `%s'; it loads after a restart (%s)"
-                             name (error-message-string err))))
+           (when (lazyemacs-extras--try name) (message "Enabled extra %s" name))
            t))))
+
+(defcustom lazyemacs-extra-presets
+  '(("Writing" writing-org ui-zen)
+    ("Terminal development" editor-subword ui-relative-numbers)
+    ("Full IDE" coding-format-on-save editor-subword lang-clangd ui-relative-numbers))
+  "Named sets of additional extras.  Existing selections are preserved."
+  :type '(alist :key-type string :value-type (repeat symbol)) :group 'lazyemacs)
+
+(defun lazyemacs-extras-preset (preset)
+  "Add PRESET to the enabled extras, leaving private choices intact."
+  (interactive (list (completing-read "Add extras from: " lazyemacs-extra-presets nil t)))
+  (let ((names (cdr (assoc preset lazyemacs-extra-presets))))
+    (mapc #'lazyemacs-extras--check names)
+    (dolist (name names)
+      (unless (memq name (lazyemacs-extras-enabled)) (lazyemacs-extras-toggle name))))
+  (when (derived-mode-p 'lazyemacs-extras-mode) (tabulated-list-print t)))
+
+(defun lazyemacs-extras-retry ()
+  "Retry loading the failed extra at point."
+  (interactive)
+  (let ((name (tabulated-list-get-id)))
+    (unless (assq name lazyemacs-failed-extras) (user-error "Select a failed extra"))
+    (lazyemacs-extras--try name)
+    (tabulated-list-print t)))
 
 ;;; The extras browser
 
@@ -137,17 +164,20 @@ Return non-nil when NAME is now enabled."
   (let ((enabled (lazyemacs-extras-enabled)))
     (mapcar (pcase-lambda (`(,name . ,description))
               (list name
-                    (vector (cond ((memq name lazyemacs-extras) "● early.el")
+                    (vector (cond ((assq name lazyemacs-failed-extras) "FAILED")
                                   ((memq name enabled)
-                                   (if (memq name lazyemacs-extras-loaded) "● enabled" "● restart"))
-                                  ((memq name lazyemacs-extras-loaded) "○ restart")
-                                  (t "○"))
+                                   (if (memq name lazyemacs-extras-loaded) "enabled, loaded" "enabled"))
+                                  ((memq name lazyemacs-extras-loaded) "restart to unload")
+                                  (t "off"))
                             (symbol-name name)
-                            description)))
+                            (concat (if (memq name lazyemacs-extras) "[early.el] " "")
+                                    (or (alist-get name lazyemacs-failed-extras) description)))))
             (lazyemacs-extras-available))))
 
 (defvar-keymap lazyemacs-extras-mode-map
   :doc "Keys for `lazyemacs-extras-mode'."
+  "r" #'lazyemacs-extras-retry
+  "p" #'lazyemacs-extras-preset
   "x" #'lazyemacs-extras-toggle-at-point
   "RET" #'lazyemacs-extras-toggle-at-point
   "o" #'lazyemacs-extras-visit)
@@ -155,7 +185,7 @@ Return non-nil when NAME is now enabled."
 (define-derived-mode lazyemacs-extras-mode tabulated-list-mode "Extras"
   "Major mode listing LazyEmacs extras.
 \\<lazyemacs-extras-mode-map>\\[lazyemacs-extras-toggle-at-point] toggles the extra at point; \\[lazyemacs-extras-visit] opens its source."
-  (setq tabulated-list-format [("State" 11 t) ("Extra" 26 t) ("Description" 0 nil)]
+  (setq tabulated-list-format [("State" 18 t) ("Extra" 26 t) ("Description" 0 nil)]
         tabulated-list-entries #'lazyemacs-extras--entries)
   (tabulated-list-init-header))
 
@@ -170,7 +200,7 @@ Return non-nil when NAME is now enabled."
       (lazyemacs-extras-mode)
       (tabulated-list-print))
     (pop-to-buffer buffer)
-    (message "x or RET toggles an extra; o opens its source")
+    (message "x/RET toggle   p add preset   r retry failure   o source")
     buffer))
 
 (defun lazyemacs-extras-toggle-at-point ()

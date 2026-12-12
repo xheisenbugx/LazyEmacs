@@ -24,7 +24,7 @@ class RunnerTests(unittest.TestCase):
                              "APPDATA", "LOCALAPPDATA", "GNUPGHOME"):
                     self.assertNotEqual(env[name], inherited[name])
                     self.assertTrue(Path(env[name]).is_dir())
-                for name in ("LAZYEMACS_BYTE_COMPILE", "LAZYEMACS_TEST_SUITE",
+                for name in ("LAZYEMACS_PREFLIGHT", "LAZYEMACS_BYTE_COMPILE", "LAZYEMACS_TEST_SUITE",
                              "LAZYEMACS_UPDATE_DOCS", "EMACSLOADPATH",
                              "LAZYEMACS_USER_DIR", "EMACSDATA", "EMACSDOC"):
                     self.assertNotIn(name, env)
@@ -38,7 +38,7 @@ class RunnerTests(unittest.TestCase):
                          ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
                           "XDG_DATA_HOME", "XDG_STATE_HOME", "USERPROFILE",
                           "APPDATA", "LOCALAPPDATA", "GNUPGHOME")}
-            inherited.update({"LAZYEMACS_BYTE_COMPILE": "1",
+            inherited.update({"LAZYEMACS_PREFLIGHT": "1", "LAZYEMACS_BYTE_COMPILE": "1",
                               "LAZYEMACS_TEST_SUITE": "unwanted.el",
                               "LAZYEMACS_UPDATE_DOCS": "1",
                               "EMACSLOADPATH": directory,

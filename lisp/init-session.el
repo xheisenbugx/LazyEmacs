@@ -52,7 +52,7 @@ Used by `lazyemacs-sesh-import-desktop'; sessions now have their own files."
 (defun my/session-new-layout (name)
   "Create a named layout tab in the current project session."
   (interactive (list (completing-read "Layout name: "
-                                      '("implementation" "tests" "review") nil nil)))
+                                      '("implementation" "tests" "review" "debugging") nil nil)))
   (when (string-empty-p (string-trim name)) (user-error "Layout name is empty"))
   ;; A named layout starts from the current code view, rather than a shell.
   (let ((tab-bar-new-tab-choice nil)) (tab-bar-new-tab))

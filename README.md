@@ -24,17 +24,13 @@ running on the most extensible editor ever made.
 ███████╗██║  ██║███████╗   ██║   ███████╗██║ ╚═╝ ██║██║  ██║╚██████╗███████║
 ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   ╚══════╝╚═╝     ╚═╝╚═╝  ╚═╝ ╚═════╝╚══════╝
 
-                         Evil Emacs, the LazyVim way
-
-                         f   Find file
-                         n   New file
-                         p   Projects
-                         g   Find text
-                         r   Recent files
-                         c   Config
-                         s   Restore session
-                         l   Packages
-                         q   Quit
+            f  Find file                  n  New file
+            p  Projects                   g  Find text
+            r  Recent files               c  Config
+            s  Restore session            l  Packages
+            x  Lazy Extras                w  Workspaces
+            ?  Guided tour                :  Commands
+            q  Quit
 ```
 
 ## ✨ Why LazyEmacs?
@@ -67,8 +63,8 @@ running on the most extensible editor ever made.
   <kbd>SPC a j</kbd> jumps to the next one that needs you, <kbd>SPC a s</kbd>
   picks any of them, and <kbd>SPC a r</kbd> / <kbd>SPC a c</kbd> review the
   changes and open a pull request.
-- **Reproducible and modular, the lazy.nvim way.** A committed
-  `lazyemacs-lock.eld` pins every package (<kbd>SPC l u</kbd> update,
+- **Package tracking and optional features.** The committed
+  `lazyemacs-lock.eld` records package versions and Git commits (<kbd>SPC l u</kbd> update,
   <kbd>SPC l r</kbd> restore), and `M-x lazyemacs-extras` turns on optional
   features such as format-on-save, zen mode, or C/C++ support.
 - **Your config stays yours.** Personal settings live in `user/`, ignored by Git,
@@ -91,6 +87,11 @@ emacs --init-directory ~/.config/lazyemacs
 The first launch installs packages (a minute or two, once). Then press
 <kbd>SPC h D</kbd> to see which optional tools were found, and
 <kbd>SPC h T</kbd> to compile tree-sitter grammars.
+
+Press <kbd>?</kbd> on the dashboard for a guided first edit. Use
+<kbd>SPC h a</kbd> to search actions by key or name and <kbd>SPC p w</kbd>
+to preview your workspaces. Existing users can read the
+[upgrade notes](docs/migration.md) before restarting.
 
 Platform-specific commands for macOS, Linux, and Windows, making it your
 default configuration, and a headless installer are in the
@@ -187,6 +188,7 @@ Python mode and a notes session.
 | [Workflows](docs/workflows.md) | Search and replace, LSP, debugging, terminals, tasks, tests, sessions, Git |
 | [Configuration](docs/configuration.md) | Options, recipes, mail, startup order, where state lives |
 | [Troubleshooting](docs/troubleshooting.md) | The doctor, common problems, recovery |
+| [Upgrade notes](docs/migration.md) | Session compatibility, privacy and verification |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 
 ## 🧪 Contributing
@@ -195,7 +197,8 @@ Contributions of all sizes are welcome: bug reports, platform testing, docs,
 and features. The test suite runs without network access:
 
 ```sh
-python3 scripts/test.py                  # everything (needs installed packages)
+python3 scripts/test.py                  # installed packages and TypeScript grammar
+python3 scripts/test.py --benchmark      # also time an isolated editing workflow
 python3 scripts/test.py --offline-only   # syntax and startup checks only
 ```
 
@@ -208,5 +211,8 @@ LazyEmacs is inspired by [LazyVim](https://www.lazyvim.org/) by
 [Evil](https://github.com/emacs-evil/evil) and the package authors linked above.
 It is an independent project, not affiliated with LazyVim.
 
-> **License:** a license has not been chosen yet. Until one is added, the code
-> is not licensed for redistribution. Dependencies keep their own licenses.
+## License
+
+LazyEmacs is free software under the [GNU General Public License](LICENSE),
+version 3 or (at your option) any later version (GPL-3.0-or-later).
+Dependencies retain their own licenses.

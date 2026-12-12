@@ -16,24 +16,9 @@
 (defvar apheleia-mode-alist)
 (defvar apheleia-formatters)
 
-(defconst lazyemacs-doctor-languages
-  '(("Python" (python-ts-mode python-mode)
-     ("basedpyright-langserver" "pyright-langserver" "pylsp"))
-    ("TypeScript/JavaScript" (typescript-ts-mode typescript-mode js-ts-mode)
-     ("typescript-language-server"))
-    ("Go" (go-ts-mode go-mode) ("gopls"))
-    ("Rust" (rust-ts-mode rust-mode) ("rust-analyzer"))
-    ("JSON" (json-ts-mode js-json-mode) ("vscode-json-language-server"))
-    ("CSS" (css-ts-mode css-mode) ("vscode-css-language-server"))
-    ("HTML" (html-ts-mode mhtml-mode html-mode) ("vscode-html-language-server"))
-    ("YAML" (yaml-ts-mode yaml-mode) ("yaml-language-server"))
-    ("Dockerfile" (dockerfile-ts-mode dockerfile-mode) ("docker-langserver"))
-    ("Lua" (lua-ts-mode lua-mode) ("lua-language-server"))
-    ("Shell" (bash-ts-mode sh-mode) ("bash-language-server"))
-    ("C/C++ (lang-clangd extra)" (c-ts-mode c-mode) ("clangd")))
-  "Languages checked by the doctor as (NAME MODES SERVERS).
-SERVERS mirror `my/language-server-available-p'; any one of them is enough.
-Formatters are looked up in Apheleia's configuration for MODES.")
+(defvar lazyemacs-languages)
+(declare-function lazyemacs-language-buffer-modes "init-languages")
+(declare-function lazyemacs-current-language "init-languages")
 
 (defun lazyemacs-doctor--formatters (modes)
   "Return Apheleia's formatter executables for the first of MODES it knows."
@@ -63,10 +48,33 @@ Formatters are looked up in Apheleia's configuration for MODES.")
   ;; Apheleia's tables are plain data; loading the library starts nothing.
   (require 'apheleia nil t)
   (princ "\nLanguage tooling (formatter | language server; one server suffices)\n")
-  (pcase-dolist (`(,name ,modes ,servers) lazyemacs-doctor-languages)
-    (princ (format "%-26s %s | %s\n" name
-                   (lazyemacs-doctor--executables (lazyemacs-doctor--formatters modes))
-                   (lazyemacs-doctor--executables servers)))))
+  (dolist (entry (bound-and-true-p lazyemacs-languages))
+    (princ (format "%-26s %s | %s\n" (car entry)
+                   (lazyemacs-doctor--executables
+                    (lazyemacs-doctor--formatters (lazyemacs-language-buffer-modes entry)))
+                   (lazyemacs-doctor--executables (cadr entry))))))
+
+(defun lazyemacs-doctor-current ()
+  "Describe this buffer using the same rules as automatic startup and formatting."
+  (cond ((file-remote-p default-directory) "Remote buffer. Automatic local tooling is paused.\n")
+        ((fboundp 'lazyemacs-current-language)
+         (let* ((entry (lazyemacs-current-language))
+                (server (seq-some #'executable-find (cadr entry))))
+           (concat
+            (when entry
+              (format "%s  %s\n" (car entry)
+                      (cond ((bound-and-true-p lsp-managed-mode) "Server attached")
+                            (server (concat "Found " server ". M-x my/lsp-start to attach."))
+                            ((cadr entry)
+                             (format "Install %s with SPC c m or your package manager."
+                                     (string-join (cadr entry) " or ")))
+                            (t "No automatic server configured"))))
+            (when (fboundp 'lazyemacs-formatter-description)
+              (format "Formatter  %s\n" (lazyemacs-formatter-description)))
+            (unless (executable-find "rg")
+              (if (executable-find "grep")
+                  "Project search will use grep. Install ripgrep for faster searches.\n"
+                "Project search needs ripgrep or grep.\n")))))))
 
 (defun lazyemacs-doctor--read-lock (file)
   "Read the session lock plist in FILE, or nil for an unreadable lock.
@@ -82,6 +90,8 @@ Session locks record both a host and a PID; a PID alone is not an owner."
   (when-let* ((directory (bound-and-true-p lazyemacs-sesh-directory))
               ((file-directory-p directory)))
     (princ "\nSession locks\n")
+    (dolist (guard (directory-files directory nil "\\.lock\\.claim\\'"))
+      (princ (format "%s  busy. If persistent, check for interrupted writes.\n" guard)))
     (let ((locks (directory-files directory t "\\.lock\\'")))
       (unless locks (princ "No session is locked.\n"))
       (dolist (file locks)

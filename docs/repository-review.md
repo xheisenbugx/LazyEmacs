@@ -95,8 +95,7 @@ same unloaded deferred features.
   lockfile is a comparison/restore tool, not an immutable archive mirror.
 - Optional extras are syntax-checked and exercised by their suite but are not
   included in the existing top-level module byte/native compilation loops.
-- Distribution licensing remains an owner decision. No license was invented,
-  package implementation copied, merge performed, or auto-merge enabled.
+- The owner subsequently selected [GPL-3.0-or-later](../LICENSE).
 
 ## Independent review follow-up
 

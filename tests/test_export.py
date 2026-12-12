@@ -19,7 +19,7 @@ class ExportTests(unittest.TestCase):
         shutil.copy2(ROOT / "scripts/export.py", root / "scripts/export.py")
         for name in ("init.el", "early-init.el", "README.md", ".gitignore",
                      "CONTRIBUTING.md", "CHANGELOG.md", "AGENTS.md",
-                     "lazyemacs-lock.eld", "bin/lazyemacs-connect", "lisp/extras/example.el"):
+                     "LICENSE", "lazyemacs-lock.eld", "bin/lazyemacs-connect", "lisp/extras/example.el"):
             file = root / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("fixture\n")
@@ -61,7 +61,7 @@ class ExportTests(unittest.TestCase):
                            check=True, capture_output=True)
             with tarfile.open(output) as archive:
                 names = set(archive.getnames())
-                required = ["lazyemacs-lock.eld", "bin/lazyemacs-connect", "AGENTS.md"]
+                required = ["LICENSE", "lazyemacs-lock.eld", "bin/lazyemacs-connect", "AGENTS.md"]
                 required += [path.relative_to(ROOT).as_posix()
                              for path in (ROOT / "lisp/extras").glob("*.el")]
                 required += [path.relative_to(ROOT).as_posix()

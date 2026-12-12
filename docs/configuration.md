@@ -45,6 +45,11 @@ Set these in `user/early.el` and restart:
 | `lazyemacs-light-theme` | `modus-operandi-tinted` | Light theme for the toggle |
 | `lazyemacs-fonts` | Nerd Fonts, then Menlo, DejaVu Sans Mono, Cascadia Mono, Consolas | The first installed family wins |
 | `lazyemacs-font-height` | `140` | Font size in tenths of a point |
+| `lazyemacs-icons` | `t` | Set to `nil` for text labels in the mode line, navigation and agent views |
+| `lazyemacs-private-tasks` | `nil` | Omit new task history and agent prompts from LazyEmacs saves |
+| `lazyemacs-sesh-versions` | `5` | Number of previous automatic versions to keep per session |
+| `lazyemacs-performance` | `balanced` | GC schedule, also `low-memory` and `throughput` |
+| `lazyemacs-large-file-bytes` | `5242880` | Skip automatic LSP and some decorations above this size. Set to `nil` to disable |
 | `lazyemacs-dashboard` | `t` | Show the start screen |
 | `lazyemacs-prefer-tree-sitter` | `t` | Use native modes when grammars exist |
 | `lazyemacs-grammars` | 15 common languages | Grammars installed by <kbd>SPC h T</kbd> |
@@ -128,13 +133,18 @@ Extras are optional bundles that LazyEmacs ships but does not turn on, like
 LazyVim's LazyExtras. Run `M-x lazyemacs-extras` (also <kbd>SPC l x</kbd>, or
 <kbd>x</kbd> on the dashboard): it lists every extra with its description and
 state. Press <kbd>x</kbd> or <kbd>RET</kbd> to toggle the extra on that line and
-<kbd>o</kbd> to read its source.
+<kbd>o</kbd> to read its source. Press <kbd>p</kbd> to add a preset.
+Writing adds Org typography and Zen mode. Terminal development adds subword
+motions and relative numbers. Full IDE also enables formatting on save and
+C/C++ support. Existing selections survive. A failed extra shows its error
+in the list. Fix the cause and press <kbd>r</kbd> to retry.
 
 | Extra | Effect |
 |---|---|
 | `coding-format-on-save` | Format every file on save with Apheleia (<kbd>SPC u f</kbd>/<kbd>SPC u F</kbd> still toggle it) |
 | `editor-subword` | CamelCase-aware word motions: `w`, `b`, `e`, and `M-f` stop inside `fooBarBaz` |
 | `ui-relative-numbers` | Relative line numbers, as in LazyVim |
+| `writing-org` | Wrap text and emphasize Org headings in newly opened buffers |
 | `ui-zen` | Zen mode on <kbd>SPC u z</kbd>: centered text without line numbers or mode line |
 | `lang-clangd` | C and C++: native modes, `c`/`cpp` grammars for <kbd>SPC h T</kbd>, clangd when installed |
 
@@ -158,8 +168,9 @@ description shown in the list.
 `lazyemacs-lock.eld` at the root of the distribution plays the role of
 lazy.nvim's `lazy-lock.json`. It is readable Lisp data, one package per line,
 sorted by name: the version and archive of each package, and for packages
-installed from Git the repository and exact commit. Commit it to make an
-installation reproducible.
+installed from Git the repository and exact commit. A normal installation uses currently available
+packages. [Strict installation](installation.md#restoring-package-versions-from-the-lockfile)
+reports any versions it cannot reproduce.
 
 | Key | Command | Does |
 |---|---|---|
@@ -237,14 +248,17 @@ init.el                  checks Emacs ≥ 31.1, then loads in order:
 | `init-vcs` | Magit, diff-hl, git-link |
 | `init-structure` | Tree-sitter text objects, motions, folding |
 | `init-languages` | Native mode selection, grammar installation |
-| `init-development` | lsp-mode, Flycheck, Apheleia, snippets, language modes |
+| `init-development` | lsp-mode, snippets and language modes |
+| `init-diagnostics` and `init-format` | Flycheck, Apheleia and formatter detection |
 | `init-lsp-booster` | Optional faster LSP transport |
 | `init-debug` | Dape debugger |
 | `init-tools` | Ghostel terminals, TRAMP |
 | `init-tasks` | Project tasks and focused tests |
 | `init-session` | Desktop save/restore, zoom |
 | `init-sesh` | Per-session persistence, locks, trusted project layouts, session picker |
-| `init-agents` | Session-owned coding agent terminals and status |
+| `init-sesh-*` | Storage, history, layouts, restore, project trust and the picker |
+| `init-agents` and `init-agent-*` | Agent ownership, providers, processes, review and views |
+| `init-discovery` | Tour, action search, settings, startup profile and workspaces |
 | `init-org` | Org, agenda, capture |
 | `init-local-actions` | Backslash actions in result buffers |
 | `init-lock` | Package lockfile: status, update, restore |

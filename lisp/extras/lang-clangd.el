@@ -16,24 +16,12 @@
 
 (require 'init-languages)
 
-(dolist (language '(c cpp))
-  (add-to-list 'lazyemacs-grammars language t))
 (add-to-list 'lazyemacs-grammar-libraries 'c-ts-mode t)
-(dolist (entry '((c-mode c-ts-mode (c))
-                 (c++-mode c++-ts-mode (cpp))
-                 (c-or-c++-mode c-or-c++-ts-mode (c cpp))))
-  (add-to-list 'lazyemacs-language-modes entry t))
-(lazyemacs-refresh-language-modes)
-
-(defun my/clangd-available-p (&rest _)
-  "Return clangd's path in C and C++ buffers when it is installed."
-  (and (derived-mode-p 'c-mode 'c-ts-mode 'c++-mode 'c++-ts-mode)
-       (executable-find "clangd")))
-
-;; `my/lsp-ensure' starts a server only when this check finds it installed.
-(advice-add 'my/language-server-available-p :before-until #'my/clangd-available-p)
-(dolist (hook '(c-mode-hook c-ts-mode-hook c++-mode-hook c++-ts-mode-hook))
-  (add-hook hook #'my/lsp-ensure))
+(lazyemacs-register-language
+ '("C/C++" ("clangd")
+   ((c-mode c-ts-mode (c))
+    (c++-mode c++-ts-mode (cpp))
+    (c-or-c++-mode c-or-c++-ts-mode (c cpp)))))
 
 (provide 'lang-clangd)
 ;;; lang-clangd.el ends here

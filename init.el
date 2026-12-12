@@ -55,6 +55,7 @@
                          init-agents
                          init-org
                          init-keymaps
+                         init-discovery
                          init-local-actions
                          init-dashboard))
         (lazyemacs-require-module feature))

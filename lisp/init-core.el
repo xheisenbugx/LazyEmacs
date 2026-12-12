@@ -70,18 +70,43 @@
 (use-package diminish
   :demand t)
 
+(defcustom lazyemacs-performance 'balanced
+  "GC scheduling preset.  Balanced keeps the original settings."
+  :type '(choice (const balanced) (const low-memory) (const throughput))
+  :group 'lazyemacs)
+
+(defcustom lazyemacs-large-file-bytes (* 5 1024 1024)
+  "Skip automatic language services and decorations above this many bytes.
+Set nil to disable the size limit."
+  :type '(choice (const nil) natnum) :group 'lazyemacs)
+
+(defun lazyemacs-large-file-p ()
+  "Check the size of this buffer without accessing the file system."
+  (and lazyemacs-large-file-bytes
+       (> (1- (or (position-bytes (point-max)) (point-max))) lazyemacs-large-file-bytes)))
+
+(defun lazyemacs-lighten-large-buffer ()
+  "Avoid expensive decoration and completion in large buffers."
+  (when (lazyemacs-large-file-p)
+    (setq-local corfu-auto nil)
+    (dolist (mode '(indent-bars-mode display-line-numbers-mode hl-todo-mode))
+      (when (bound-and-true-p buffer-file-name)
+        (when (and (boundp mode) (symbol-value mode)) (funcall mode -1))))))
+
+(add-hook 'prog-mode-hook #'lazyemacs-lighten-large-buffer 95)
+
 ;; gcmh raises the allocation threshold while typing and collects while idle.
-;; LSP and completion allocate heavily, so the active threshold intentionally
-;; matches gcmh's 1 GiB default.  The former 128 MiB value allowed collections
-;; in the middle of Consult sessions even on this high-memory machine.
+;; Balanced keeps the previous 1 GiB threshold.  Lower thresholds can
+;; trade resident memory for more frequent pauses in large projects.
 (use-package gcmh
   :demand t
   :diminish
   :custom
   (gcmh-low-cons-threshold (* 16 1024 1024))
-  (gcmh-high-cons-threshold (* 1024 1024 1024))
+  (gcmh-high-cons-threshold
+   (* 1024 1024 (pcase lazyemacs-performance ('low-memory 128) ('throughput 1536) (_ 1024))))
   ;; Wait for a genuine pause instead of collecting between picker keystrokes.
-  (gcmh-idle-delay 15)
+  (gcmh-idle-delay (pcase lazyemacs-performance ('low-memory 3) ('throughput 20) (_ 15)))
   :config
   (gcmh-mode 1))
 
