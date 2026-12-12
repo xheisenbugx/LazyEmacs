@@ -1006,6 +1006,12 @@ The saved file stays; use `lazyemacs-sesh-forget' to delete it."
   (setq new-name (string-trim new-name))
   (when (string-empty-p new-name) (user-error "Session name is empty"))
   (unless (equal name new-name)
+    ;; Saved sessions may still be open in another Emacs.  Check both names
+    ;; before changing tabs, buffer ownership, or files; a new live session
+    ;; can own the destination lock before it has written its first save.
+    (dolist (session (list name new-name))
+      (when (lazyemacs-sesh--lock-owner session)
+        (user-error "Session %s is open in another Emacs" session)))
     (when (or (lazyemacs-sesh--live-p new-name) (lazyemacs-sesh--saved-data new-name))
       (user-error "Session %s already exists" new-name))
     (let ((data (lazyemacs-sesh--saved-data name)))

@@ -498,6 +498,26 @@
                      (expand-file-name "tool" lazyemacs-sesh-clone-directory)))
       (kill-buffer "*lazyemacs-clone*"))))
 
+(ert-deftest lazyemacs-sesh/rename-respects-foreign-source-lock ()
+  (lazyemacs-sesh-test
+    (let ((data '(:name "source" :last-used 1)))
+      (lazyemacs-sesh--write-file (lazyemacs-sesh--file "source") data)
+      (lazyemacs-sesh--write-file (lazyemacs-sesh--file "source" ".lock")
+                                '(:pid 123 :host "another-host.invalid"))
+      (should-error (lazyemacs-sesh-rename "source" "target") :type 'user-error)
+      (should (equal (lazyemacs-sesh--saved-data "source") data))
+      (should-not (lazyemacs-sesh--saved-data "target")))))
+
+(ert-deftest lazyemacs-sesh/rename-respects-foreign-target-lock-before-changing-tabs ()
+  (lazyemacs-sesh-test
+    (lazyemacs-sesh--create "source")
+    ;; A live session in another process can hold a lock before its first save.
+    (lazyemacs-sesh--write-file (lazyemacs-sesh--file "target" ".lock")
+                              '(:pid 123 :host "another-host.invalid"))
+    (should-error (lazyemacs-sesh-rename "source" "target") :type 'user-error)
+    (should (lazyemacs-sesh--live-p "source"))
+    (should-not (lazyemacs-sesh--live-p "target"))))
+
 (ert-deftest lazyemacs-sesh/rename-and-forget-saved-files ()
   (lazyemacs-sesh-test
     (let ((root (lazyemacs-sesh-test-project "renamed" "a.txt")))
