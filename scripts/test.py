@@ -12,7 +12,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--offline-only", action="store_true", help="Check syntax and startup contracts without installed packages")
 parser.add_argument("--emacs", default=os.environ.get("EMACS", "emacs"), help="Emacs executable (default: EMACS or emacs)")
 args = parser.parse_args()
-environment = {**os.environ, "LAZYEMACS_OFFLINE": "1"}
+environment = {**os.environ, "LAZYEMACS_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 # Shell settings must not silently change which checks run or rewrite docs.
 for name in ("LAZYEMACS_TEST_SUITE", "LAZYEMACS_BYTE_COMPILE", "LAZYEMACS_UPDATE_DOCS",
              "LAZYEMACS_USER_DIR", "EMACSLOADPATH", "EMACSDATA", "EMACSDOC"):
@@ -21,11 +21,9 @@ for name in ("LAZYEMACS_TEST_SUITE", "LAZYEMACS_BYTE_COMPILE", "LAZYEMACS_UPDATE
 failures = []
 
 
-def run(script, suite=None, label=None, extra=None):
+def isolated_run(command, extra=None):
+    """Run Python or Emacs with disposable home and platform state paths."""
     env = {**environment, **(extra or {})}
-    if suite:
-        env["LAZYEMACS_TEST_SUITE"] = suite.name
-    print(f"Checking {label or (suite.name if suite else script)}", flush=True)
     # user-emacs-directory alone does not isolate Org, tools, or XDG caches.
     # Give every process its own home, including on Windows, and clean it even
     # when startup fails.  The Lisp harness still reads ROOT/elpa for packages.
@@ -38,17 +36,25 @@ def run(script, suite=None, label=None, extra=None):
             path = Path(directory) / child
             path.mkdir(exist_ok=True)
             env[name] = str(path)
-        result = subprocess.run([args.emacs, "-Q", "--batch", "--eval",
+        return subprocess.run(command, cwd=ROOT, env=env)
+
+
+def run(script, suite=None, label=None, extra=None):
+    extra = dict(extra or {})
+    if suite:
+        extra["LAZYEMACS_TEST_SUITE"] = suite.name
+    print(f"Checking {label or (suite.name if suite else script)}", flush=True)
+    result = isolated_run([args.emacs, "-Q", "--batch", "--eval",
                                  "(setq native-comp-jit-compilation nil "
                                  "native-comp-enable-subr-trampolines nil)",
-                                 "--load", script], cwd=ROOT, env=env)
+                                 "--load", script], extra)
     if result.returncode:
         failures.append(label or (suite.name if suite else script))
 
 
 print("Checking Python tooling", flush=True)
-if subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests",
-                   "-p", "test_*.py"], cwd=ROOT, env=environment).returncode:
+if isolated_run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests",
+                 "-p", "test_*.py"]).returncode:
     failures.append("Python tooling")
 run("scripts/check.el")
 if failures:
