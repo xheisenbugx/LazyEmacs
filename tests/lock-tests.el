@@ -119,8 +119,12 @@
          (lazyemacs-failed-modules '((init-broken error "boom"))))
     (unwind-protect
         (progn
-          (write-region (number-to-string (emacs-pid)) nil (expand-file-name "mine.lock" sessions))
-          (write-region "999999999" nil (expand-file-name "old.lock" sessions))
+          ;; Use the same host/PID data that per-session persistence writes.
+          (lazyemacs-sesh--write-file (expand-file-name "mine.lock" sessions)
+                                      (list :pid (emacs-pid) :host (system-name)))
+          (lazyemacs-sesh--write-file (expand-file-name "old.lock" sessions)
+                                      (list :pid 999999999 :host (system-name)))
+          (write-region "123" nil (expand-file-name "unknown.lock" sessions))
           (cl-letf (((symbol-function 'call-process) (lambda (&rest _) (ert-fail "Launched tool")))
                     ((symbol-function 'process-file) (lambda (&rest _) (ert-fail "Launched tool")))
                     ((symbol-function 'start-process) (lambda (&rest _) (ert-fail "Launched tool"))))
@@ -130,7 +134,7 @@
               (dolist (heading '("Failed modules: init-broken (boom)"
                                  "Language tooling" "Python" "Package lockfile"
                                  "no readable lockfile" "Extras" "Session locks"
-                                 "this Emacs" "STALE"))
+                                 "this Emacs" "STALE" "unknown owner"))
                 (should (string-search heading text))))))
       (ignore-error permission-denied (delete-directory sessions t)))))
 

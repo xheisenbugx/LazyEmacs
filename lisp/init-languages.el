@@ -91,7 +91,7 @@ so batch bootstrap cannot report success after a failed build."
              (if installed (string-join (mapcar #'symbol-name (nreverse installed)) " ")
                "none needed")
              (if failed (format "; failed: %s (see *Messages*)"
-                                (string-join (mapcar #'symbol-name (nreverse failed)) " "))
+                                (string-join (mapcar #'symbol-name (reverse failed)) " "))
                ""))
     (when failed
       (user-error "Grammars unavailable: %s (see *Messages* for build errors)"
