@@ -23,10 +23,15 @@ def public_metadata(info):
     info.uname = info.gname = ""
     info.mtime = 0
     info.pax_headers = {}
+    # Windows checkouts do not retain executable bits.  This launcher must
+    # remain runnable when the archive is extracted on Unix; leave other
+    # source permissions intact.
+    if info.name == "LazyEmacs/bin/lazyemacs-connect":
+        info.mode = 0o755
     return info
 
 with args.output.open("xb") as output:
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
         for path in files:
-            archive.add(path, arcname=str(Path("LazyEmacs") / path.relative_to(ROOT)), recursive=False, filter=public_metadata)
+            archive.add(path, arcname=(Path("LazyEmacs") / path.relative_to(ROOT)).as_posix(), recursive=False, filter=public_metadata)
 print(f"Exported {len(files)} source files to {args.output}")
