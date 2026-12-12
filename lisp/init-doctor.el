@@ -68,15 +68,14 @@ Formatters are looked up in Apheleia's configuration for MODES.")
                    (lazyemacs-doctor--executables (lazyemacs-doctor--formatters modes))
                    (lazyemacs-doctor--executables servers)))))
 
-(defun lazyemacs-doctor--lock-pid (file)
-  "Return the process id recorded in session lock FILE, or nil."
-  (when-let* ((text (or (file-symlink-p file)
-                        (ignore-errors
-                          (with-temp-buffer (insert-file-contents file) (buffer-string))))))
-    ;; Emacs-style locks read user@host.PID:boot; plain locks contain the pid.
-    (when (or (string-match "\\.\\([0-9]+\\)\\(?::\\|\\'\\)" text)
-              (string-match "\\([0-9]+\\)" text))
-      (string-to-number (match-string 1 text)))))
+(defun lazyemacs-doctor--read-lock (file)
+  "Read the session lock plist in FILE, or nil for an unreadable lock.
+Session locks record both a host and a PID; a PID alone is not an owner."
+  (ignore-errors
+    (with-temp-buffer
+      (insert-file-contents file)
+      (let ((data (read (current-buffer))))
+        (and (plistp data) data)))))
 
 (defun lazyemacs-doctor-session-locks-section ()
   "Print session lock files with their owning process, when sessions are on."
@@ -86,10 +85,14 @@ Formatters are looked up in Apheleia's configuration for MODES.")
     (let ((locks (directory-files directory t "\\.lock\\'")))
       (unless locks (princ "No session is locked.\n"))
       (dolist (file locks)
-        (let ((pid (lazyemacs-doctor--lock-pid file)))
-          (princ (format "%-30s pid %-8s %s\n" (file-name-nondirectory file)
+        (let* ((data (lazyemacs-doctor--read-lock file))
+               (pid (plist-get data :pid))
+               (host (plist-get data :host)))
+          (princ (format "%-30s pid %-8s host %s: %s\n" (file-name-nondirectory file)
                          (or pid "?")
-                         (cond ((null pid) "unknown owner")
+                         (or host "?")
+                         (cond ((or (not (integerp pid)) (not (stringp host))) "unknown owner")
+                               ((not (equal host (system-name))) "other host (cannot check here)")
                                ((eql pid (emacs-pid)) "this Emacs")
                                ((process-attributes pid) "running")
                                (t "STALE (process gone; safe to delete)")))))))))

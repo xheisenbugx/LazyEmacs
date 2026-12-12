@@ -121,4 +121,17 @@
       (should (equal installed '(good)))
       (should refreshed))))
 
+(defvar lazyemacs-sesh-directory)
+(ert-deftest lazyemacs/doctor-respects-locks-from-other-hosts ()
+  (require 'init-doctor)
+  (let ((lazyemacs-sesh-directory (make-temp-file "lazyemacs-locks-" t)))
+    (unwind-protect
+        (dolist (pid (list (emacs-pid) 123456789))
+          (with-temp-file (expand-file-name "foreign.lock" lazyemacs-sesh-directory)
+            (prin1 (list :pid pid :host "another-host.invalid") (current-buffer)))
+          (let ((report (with-output-to-string (lazyemacs-doctor-session-locks-section))))
+            (should (string-match-p "another-host.invalid" report))
+            (should-not (string-match-p "safe to delete\\|this Emacs" report))))
+      (delete-directory lazyemacs-sesh-directory t))))
+
 (ert-run-tests-batch-and-exit "lazyemacs/")
