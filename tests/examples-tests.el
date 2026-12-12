@@ -1,0 +1,146 @@
+;;; examples-tests.el --- Exercise shipped recipes through real startup -*- lexical-binding: t; -*-
+(require 'ert)
+(require 'cl-lib)
+
+(ert-deftest lazyemacs-examples/disposable-startup ()
+  (let* ((process-environment (copy-sequence process-environment))
+         (state (make-temp-file "lazyemacs-examples-" t))
+         (user (expand-file-name "user/" state))
+         (root lazyemacs-root-directory)
+         (driver (expand-file-name "check.el" state)))
+    (unwind-protect
+        (progn
+          (make-directory user)
+          (dolist (entry '(("HOME" . "home") ("USERPROFILE" . "home")
+                           ("XDG_CONFIG_HOME" . "config") ("APPDATA" . "config")
+                           ("XDG_CACHE_HOME" . "cache") ("XDG_DATA_HOME" . "data")
+                           ("LOCALAPPDATA" . "data") ("XDG_STATE_HOME" . "state")
+                           ("GNUPGHOME" . "gnupg")))
+            (let ((directory (expand-file-name (cdr entry) state)))
+              (make-directory directory t)
+              (setenv (car entry) directory)))
+          (dolist (name '("EMACSLOADPATH" "EMACSDATA" "EMACSDOC"))
+            (setenv name nil))
+          (dolist (pair '(("workflow-early.el" . "early.el")
+                          ("workflow-config.el" . "config.el")))
+            (copy-file (expand-file-name (car pair) (expand-file-name "examples/" root))
+                       (expand-file-name (cdr pair) user)))
+          (with-temp-file driver
+            (insert ";;; -*- lexical-binding: t; -*-\n")
+            (prin1
+             `(progn
+                (setq user-emacs-directory ,(file-name-as-directory state)
+                      package-user-dir ,package-user-dir
+                      package-directory-list nil
+                      treesit-extra-load-path (quote ,treesit-extra-load-path)
+                      native-comp-jit-compilation nil
+                      native-comp-enable-subr-trampolines nil)
+                (when (and (fboundp 'startup-redirect-eln-cache)
+                           (boundp 'native-comp-eln-load-path))
+                  (startup-redirect-eln-cache ,(expand-file-name "eln/" state)))
+                (setenv "LAZYEMACS_USER_DIR" ,user)
+                (setenv "LAZYEMACS_OFFLINE" "1")
+                (load ,(expand-file-name "early-init.el" root) nil t)
+                (load ,(expand-file-name "init.el" root) nil t)
+                (setq kill-emacs-hook nil)
+                (require 'ert)
+                (should-not lazyemacs-failed-modules)
+                (should-not lazyemacs-failed-extras)
+                (should-not lazyemacs-dashboard)
+                (should (equal lazyemacs-org-directory
+                               (expand-file-name "notes/" (getenv "HOME"))))
+                (should global-subword-mode)
+                (should (memq 'ui-relative-numbers lazyemacs-extras-loaded))
+                (should (eq (default-value 'display-line-numbers-type) 'relative))
+                (with-temp-buffer
+                  (emacs-lisp-mode)
+                  (evil-local-mode 1)
+                  (dolist (state '(normal insert visual))
+                    (evil-change-state state)
+                    (dolist (pair '(("C-c U r" . recompile)
+                                    ("C-c U s" . lazyemacs-sesh-save)
+                                    ("C-c U c" . lazyemacs-sesh-connect)))
+                      (should (eq (key-binding (kbd (car pair))) (cdr pair))))))
+                (with-temp-buffer
+                  (text-mode)
+                  (should-not display-line-numbers-mode))
+                (should-not (featurep 'org))
+                (require 'org)
+                (should (eq org-log-done 'time))
+                (lazyemacs-refresh-language-modes)
+                (should (eq (alist-get 'python-mode major-mode-remap-alist) 'python-mode))
+                (let ((definition (cdr (assoc "notes" lazyemacs-sesh-sessions))))
+                  (should (equal (plist-get definition :root)
+                                 (expand-file-name "notes/" (getenv "HOME"))))
+                  (should (equal (plist-get definition :layouts)
+                                 '(("write" :file "README.md") ("files" :dired ".")))))
+                (should-not (lazyemacs-sesh--live-p "notes"))
+                (let* ((notes (expand-file-name "notes/" (getenv "HOME")))
+                       (readme (expand-file-name "README.md" notes)))
+                  (make-directory notes t)
+                  (write-region "Notes\n" nil readme nil 'silent)
+                  (lazyemacs-sesh-connect-to "notes")
+                  (should (lazyemacs-sesh--live-p "notes"))
+                  (should (find-buffer-visiting readme))
+                  (should (= 2 (length (project-tab-sessions--tabs "notes"))))
+                  (lazyemacs-sesh-save "notes")
+                  (should (file-exists-p (lazyemacs-sesh--file "notes"))))
+                (with-temp-buffer
+                  (let ((buffer-file-name (expand-file-name "sample.py" ,state))
+                        (python-mode-hook nil)
+                        (python-ts-mode-hook nil))
+                    (set-auto-mode)
+                    (should (eq major-mode 'python-mode))))
+                (princ "Example startup, extras, deferred Org, keys, language and session checks passed\n"))
+             (current-buffer)))
+          (with-temp-buffer
+            (let ((status (call-process
+                           (expand-file-name invocation-name invocation-directory)
+                           nil (current-buffer) nil "-Q" "--batch" "--load" driver)))
+              (unless (eq status 0) (ert-fail (buffer-string))))))
+      (delete-directory state t))))
+
+(ert-deftest lazyemacs-examples/cache-setup-with-and-without-native-support ()
+  ;; Exercise the emitted cache setup, simulating the non-native boundary
+  ;; and using the real startup helper when native state exists.
+  (let (checked)
+    (cl-letf (((symbol-function 'call-process)
+               (lambda (_program _infile _destination _display &rest args)
+                 (let* ((driver (car (last args)))
+                        (form (with-temp-buffer
+                                (insert-file-contents driver)
+                                (read (current-buffer))))
+                        (setup (seq-find
+                                (lambda (expression)
+                                  (and (listp expression)
+                                       (string-match-p "startup-redirect-eln-cache"
+                                                       (prin1-to-string expression))))
+                                (cdr form))))
+                   (should setup)
+                   ;; Native builds cannot unbind this C variable.  Model the
+                   ;; non-native capability boundary and its actual CI error.
+                   (let ((real-boundp (symbol-function 'boundp)))
+                     (cl-letf (((symbol-function 'boundp)
+                                (lambda (symbol)
+                                  (and (not (eq symbol 'native-comp-eln-load-path))
+                                       (funcall real-boundp symbol))))
+                               ((symbol-function 'startup-redirect-eln-cache)
+                                (lambda (_directory)
+                                  (signal 'void-variable '(native-comp-eln-load-path)))))
+                       (eval setup t)))
+                   ;; When native state exists, keep redirecting the real cache.
+                   (when (boundp 'native-comp-eln-load-path)
+                     (let ((original native-comp-eln-load-path))
+                       (unwind-protect
+                           (progn
+                             (eval setup t)
+                             (should (equal (car native-comp-eln-load-path)
+                                            (expand-file-name "eln/" (file-name-directory driver)))))
+                         (setq native-comp-eln-load-path original))))
+                   (setq checked t)
+                   0))))
+      (funcall (ert-test-body (ert-get-test 'lazyemacs-examples/disposable-startup))))
+    (should checked)))
+
+(setq kill-emacs-hook nil)
+(ert-run-tests-batch-and-exit "lazyemacs-examples/")

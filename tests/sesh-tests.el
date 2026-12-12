@@ -141,7 +141,56 @@
                 :command (list (expand-file-name invocation-name invocation-directory)
                                "-Q" "--batch" "--eval" "(sleep-for 60)")))
 
+(defun lazyemacs-sesh-test-pid-metadata (pid)
+  "Return only safe process identity fields for local test PID.
+Never include command arguments, executable paths, user names or error data."
+  (let ((default-directory temporary-file-directory))
+    (condition-case nil
+        (let* ((attributes (process-attributes pid))
+               (command (alist-get 'comm attributes))
+               (start (alist-get 'start attributes)))
+          (list :available (and attributes t)
+                :command (cond ((not (stringp command)) 'missing)
+                               ((equal command "") 'empty)
+                               ((string-match-p "emacs" (downcase command)) 'emacs)
+                               (t 'other))
+                :parent (let ((value (alist-get 'ppid attributes)))
+                          (and (integerp value) value))
+                :threads (let ((value (alist-get 'thcount attributes)))
+                           (and (integerp value) value))
+                :start (and start (ignore-errors (float-time start)))))
+      (error 'probe-error))))
+
+(defun lazyemacs-sesh-test-owner-snapshot (owner)
+  "Describe OWNER and its test lock without exposing private metadata.
+These are sequential observations, not an atomic OS snapshot."
+  (list :pid (process-id owner)
+        :process-status (process-status owner)
+        :exit-status (process-exit-status owner)
+        :owner (lazyemacs-sesh-test-pid-metadata (process-id owner))
+        :self (lazyemacs-sesh-test-pid-metadata (emacs-pid))
+        :classification (lazyemacs-emacs-process-status (process-id owner))
+        :lock (if (lazyemacs-sesh--lock-owner "locked") 'protected 'unowned)))
+
+(ert-deftest lazyemacs-sesh/owner-diagnostics-redact-private-metadata ()
+  (cl-letf (((symbol-function 'process-attributes)
+             (lambda (_)
+               '((comm . "C:/private/emacs.exe") (args . "secret argument")
+                 (user . "private user") (ppid . 42) (thcount . 3)
+                 (start . (0 123 0 0))))))
+    (should (equal (lazyemacs-sesh-test-pid-metadata 123)
+                   '(:available t :command emacs :parent 42 :threads 3 :start 123.0))))
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) nil)))
+    (should (equal (lazyemacs-sesh-test-pid-metadata 123)
+                   '(:available nil :command missing :parent nil :threads nil :start nil))))
+  (cl-letf (((symbol-function 'process-attributes)
+             (lambda (_) (error "private error contents"))))
+    (should (eq (lazyemacs-sesh-test-pid-metadata 123) 'probe-error))))
+
 (ert-deftest lazyemacs-sesh/locks-protect-sessions-of-other-emacs ()
+  ;; The real-process lifecycle check needs OS metadata support.  Synthetic
+  ;; tests below cover conservative ownership when the API is unsupported.
+  (skip-unless (eq (lazyemacs-emacs-process-status (emacs-pid)) 'running))
   (lazyemacs-sesh-test
     (let ((root (lazyemacs-sesh-test-project "locked" "a.txt"))
           (owner (lazyemacs-sesh-test-owner)))
@@ -158,11 +207,22 @@
             (should-error (lazyemacs-sesh-connect-to "locked") :type 'user-error)
             (should-not (lazyemacs-sesh--live-p "locked"))
             (should-error (lazyemacs-sesh-forget "locked") :type 'user-error)
+            ;; Keep observations around the existing synchronization boundary;
+            ;; a timeout can mean running OR unknown, not necessarily no exit.
+            (message "Owner lifecycle before-delete: %S"
+                     (lazyemacs-sesh-test-owner-snapshot owner))
             ;; Once that Emacs exits, its lock is stale and is ignored.
             (delete-process owner)
+            (message "Owner lifecycle after-delete: %S"
+                     (lazyemacs-sesh-test-owner-snapshot owner))
             (while (process-live-p owner) (accept-process-output nil 0.05))
-            (with-timeout (5 (ert-fail "Owner process did not exit"))
+            (with-timeout
+                (5 (ert-fail
+                    (list "Owner did not become stale before deadline"
+                          (lazyemacs-sesh-test-owner-snapshot owner))))
               (while (lazyemacs-sesh--pid-alive-p (process-id owner)) (sleep-for 0.05)))
+            (message "Owner lifecycle stale: %S"
+                     (lazyemacs-sesh-test-owner-snapshot owner))
             (should-not (lazyemacs-sesh--lock-owner "locked"))
             (lazyemacs-sesh-connect-to "locked")
             (should (lazyemacs-sesh--live-p "locked"))
@@ -177,7 +237,9 @@
     (make-directory lazyemacs-sesh-directory t)
     (lazyemacs-sesh--write-file (lazyemacs-sesh--file "stale" ".lock")
                                 (list :pid 999999999 :host (system-name)))
-    (should-not (lazyemacs-sesh--lock-owner "stale"))
+    (cl-letf (((symbol-function 'process-attributes)
+               (lambda (pid) (when (= pid (emacs-pid)) '((comm . "Emacs"))))))
+      (should-not (lazyemacs-sesh--lock-owner "stale")))
     (lazyemacs-sesh--write-file (lazyemacs-sesh--file "garbage" ".lock") "not a lock")
     (should-not (lazyemacs-sesh--lock-owner "garbage"))
     ;; A lock from another machine cannot be checked, so it is respected.
@@ -247,6 +309,51 @@
       (should (buffer-live-p outside))
       ;; Killing never deletes the saved layout; forgetting does.
       (should-not (file-exists-p (lazyemacs-sesh--file "kill" ".lock"))))))
+
+(ert-deftest lazyemacs-sesh/kill-preserves-in-flight-directory-fetch ()
+  (lazyemacs-sesh-test
+    (let* ((root (lazyemacs-sesh-test-project "fetch" "a.txt"))
+           (gate (expand-file-name "release" lazyemacs-sesh-test-dir))
+           (make-process-function (symbol-function 'make-process))
+           workers)
+      (unwind-protect
+          (cl-letf (((symbol-function 'make-process)
+                     (lambda (&rest args)
+                       (when (equal (plist-get args :name) "dirvish")
+                         ;; Gate the real fetch, so session kill always overlaps it.
+                         (let ((command (copy-sequence (plist-get args :command))))
+                           (setcar (last command)
+                                   (format "(progn (while (not (file-exists-p %S)) (sleep-for 0.01)) %s)"
+                                           gate (car (last command))))
+                           (setq args (plist-put args :command command))))
+                       (let ((process (apply make-process-function args)))
+                         (when (equal (plist-get args :name) "dirvish")
+                           (push process workers))
+                         process))))
+            (lazyemacs-sesh-connect-to root)
+            (should workers)
+            (dolist (process workers)
+              (should (process-live-p process))
+              (should-not (memq (process-buffer process)
+                                (lazyemacs-sesh--kill-candidates "fetch" root))))
+            (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
+              (lazyemacs-sesh-kill "fetch"))
+            (write-region "" nil gate nil 'silent)
+            (let ((deadline (+ (float-time) 10)))
+              (while (and (seq-some #'process-live-p workers)
+                          (< (float-time) deadline))
+                (accept-process-output nil 0.01)))
+            (dolist (process workers)
+              (should-not (process-live-p process))
+              (should-not (buffer-live-p (process-buffer process)))))
+        ;; Also release/clean up on a failed assertion, without leaving children.
+        (write-region "" nil gate nil 'silent)
+        (dolist (process workers)
+          (when (process-live-p process)
+            (set-process-sentinel process #'ignore)
+            (delete-process process))
+          (when (buffer-live-p (process-buffer process))
+            (kill-buffer (process-buffer process))))))))
 
 (ert-deftest lazyemacs-sesh/kill-asks-first ()
   (lazyemacs-sesh-test
@@ -497,6 +604,26 @@
       (should (equal (lazyemacs-sesh--clone-target "git@github.com:me/tool.git")
                      (expand-file-name "tool" lazyemacs-sesh-clone-directory)))
       (kill-buffer "*lazyemacs-clone*"))))
+
+(ert-deftest lazyemacs-sesh/rename-respects-foreign-source-lock ()
+  (lazyemacs-sesh-test
+    (let ((data '(:name "source" :last-used 1)))
+      (lazyemacs-sesh--write-file (lazyemacs-sesh--file "source") data)
+      (lazyemacs-sesh--write-file (lazyemacs-sesh--file "source" ".lock")
+                                '(:pid 123 :host "another-host.invalid"))
+      (should-error (lazyemacs-sesh-rename "source" "target") :type 'user-error)
+      (should (equal (lazyemacs-sesh--saved-data "source") data))
+      (should-not (lazyemacs-sesh--saved-data "target")))))
+
+(ert-deftest lazyemacs-sesh/rename-respects-foreign-target-lock-before-changing-tabs ()
+  (lazyemacs-sesh-test
+    (lazyemacs-sesh--create "source")
+    ;; A live session in another process can hold a lock before its first save.
+    (lazyemacs-sesh--write-file (lazyemacs-sesh--file "target" ".lock")
+                              '(:pid 123 :host "another-host.invalid"))
+    (should-error (lazyemacs-sesh-rename "source" "target") :type 'user-error)
+    (should (lazyemacs-sesh--live-p "source"))
+    (should-not (lazyemacs-sesh--live-p "target"))))
 
 (ert-deftest lazyemacs-sesh/rename-and-forget-saved-files ()
   (lazyemacs-sesh-test
@@ -831,6 +958,36 @@
       (display-warning '(files missing-lexbind-cookie) "Missing lexical-binding cookie" :warning)
       (should (get-buffer "*Warnings*"))
       (should-not (get-buffer-window "*Warnings*")))))
+
+(ert-deftest lazyemacs-sesh/unlock-checks-host-and-pid ()
+  (lazyemacs-sesh-test
+    (let ((file (lazyemacs-sesh--file "owned" ".lock")))
+      (lazyemacs-sesh--write-file file (list :pid (emacs-pid) :host "foreign.invalid"))
+      (lazyemacs-sesh--unlock "owned")
+      (should (file-exists-p file))
+      (lazyemacs-sesh--write-file file (list :pid (emacs-pid) :host (system-name)))
+      (lazyemacs-sesh--unlock "owned")
+      (should-not (file-exists-p file)))))
+
+(ert-deftest lazyemacs-sesh/process-probe-errors-preserve-ownership ()
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) (error "Probe denied"))))
+    (should (lazyemacs-sesh--pid-alive-p 123456789))))
+
+(ert-deftest lazyemacs-sesh/recycled-non-emacs-pid-is-not-an-owner ()
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) '((comm . "python")))))
+    (should-not (lazyemacs-sesh--pid-alive-p 123456789))))
+
+(ert-deftest lazyemacs-sesh/unknown-local-probes-preserve-locks-and-doctor-agrees ()
+  (lazyemacs-sesh-test
+    (lazyemacs-sesh--write-file (lazyemacs-sesh--file "unknown" ".lock")
+                              (list :pid 123456789 :host (system-name)))
+    (dolist (attributes '(nil ((comm . ""))))
+      (cl-letf (((symbol-function 'process-attributes) (lambda (_) attributes)))
+        (should (lazyemacs-sesh--lock-owner "unknown"))
+        (should-error (lazyemacs-sesh--lock "unknown") :type 'user-error)
+        (let ((report (with-output-to-string (lazyemacs-doctor-session-locks-section))))
+          (should (string-match-p "unknown (cannot check process here)" report))
+          (should-not (string-match-p "STALE" report)))))))
 
 (setq kill-emacs-hook nil)
 (ert-run-tests-batch-and-exit "lazyemacs-sesh/")

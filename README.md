@@ -174,7 +174,9 @@ Personal settings go in `user/` (copy the templates from `examples/`):
 (keymap-set my/leader-agent-map "g" '("AI chat" . gptel))
 ```
 
-See **[configuration](docs/configuration.md)** for every option and more recipes.
+See **[configuration](docs/configuration.md)** for every option and
+**[tested practical examples](docs/examples.md)** for extras, personal keys,
+Python mode and a notes session.
 
 ## 📚 Documentation
 

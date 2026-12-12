@@ -33,6 +33,7 @@
 (require 'project)
 (require 'url-util)
 (require 'project-tab-sessions)
+(require 'init-distribution)
 (require 'init-session)
 (require 'init-workspaces)
 
@@ -282,11 +283,9 @@ Names are percent-encoded, so every name maps to a portable file name."
 ;;; Locks
 
 (defun lazyemacs-sesh--pid-alive-p (pid)
-  "Return non-nil when PID is a running Emacs process on this host.
-Checking the command name keeps a recycled PID from pinning a lock."
-  (when-let* ((attributes (ignore-errors (process-attributes pid))))
-    (let ((command (alist-get 'comm attributes)))
-      (or (not command) (string-match-p "emacs" (downcase command))))))
+  "Return non-nil when local Emacs PID is running or cannot be checked.
+Preserve ownership when process metadata is unavailable."
+  (not (eq (lazyemacs-emacs-process-status pid) 'stale)))
 
 (defun lazyemacs-sesh--lock-owner (name)
   "Return the lock plist of NAME when another live Emacs owns it."
@@ -310,8 +309,10 @@ Checking the command name keeps a recycled PID from pinning a lock."
 
 (defun lazyemacs-sesh--unlock (name)
   "Release this Emacs's lock on session NAME."
-  (let ((file (lazyemacs-sesh--file name ".lock")))
-    (when (equal (plist-get (lazyemacs-sesh--read-file file) :pid) (emacs-pid))
+  (let* ((file (lazyemacs-sesh--file name ".lock"))
+         (lock (lazyemacs-sesh--read-file file)))
+    (when (and (equal (plist-get lock :pid) (emacs-pid))
+               (equal (plist-get lock :host) (system-name)))
       (delete-file file))))
 
 ;;; Serializing layouts
@@ -966,6 +967,10 @@ Connect again (s-p) to bring the layouts back."
        (let ((sessions (buffer-local-value 'lazyemacs-sesh--buffer-sessions buffer))
              (name-of (buffer-name buffer)))
          (and (not (string-prefix-p " " name-of))
+              ;; Dirvish owns these transient subprocess buffers.  They inherit
+              ;; the project directory, but its pending sentinels still need
+              ;; to read and dispose of them after the Dired buffer is closed.
+              (not (string-prefix-p "*dirvish-batch*" name-of))
               (not (member name-of '("*scratch*" "*Messages*")))
               (not (equal name-of (bound-and-true-p lazyemacs-dashboard-buffer-name)))
               (not (seq-intersection sessions others))
@@ -1006,6 +1011,12 @@ The saved file stays; use `lazyemacs-sesh-forget' to delete it."
   (setq new-name (string-trim new-name))
   (when (string-empty-p new-name) (user-error "Session name is empty"))
   (unless (equal name new-name)
+    ;; Saved sessions may still be open in another Emacs.  Check both names
+    ;; before changing tabs, buffer ownership, or files; a new live session
+    ;; can own the destination lock before it has written its first save.
+    (dolist (session (list name new-name))
+      (when (lazyemacs-sesh--lock-owner session)
+        (user-error "Session %s is open in another Emacs" session)))
     (when (or (lazyemacs-sesh--live-p new-name) (lazyemacs-sesh--saved-data new-name))
       (user-error "Session %s already exists" new-name))
     (let ((data (lazyemacs-sesh--saved-data name)))

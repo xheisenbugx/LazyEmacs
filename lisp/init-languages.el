@@ -64,7 +64,9 @@ Run after installing a grammar, then reopen the file or use normal-mode."
   "Download and compile missing tree-sitter grammars, then enable native modes.
 With prefix argument FORCE, reinstall every grammar in `lazyemacs-grammars'.
 Compiling needs git and a C compiler (Xcode tools, build-essential, or MSYS2
-gcc on Windows).  Nothing is downloaded automatically at startup."
+gcc on Windows).  Nothing is downloaded automatically at startup.
+Try every requested language, then signal a user error if any are unavailable,
+so batch bootstrap cannot report success after a failed build."
   (interactive "P")
   (dolist (library lazyemacs-grammar-libraries)
     (require library nil t))
@@ -74,18 +76,28 @@ gcc on Windows).  Nothing is downloaded automatically at startup."
         (if (not (assq language treesit-language-source-alist))
             (push language failed)
           (condition-case err
-              (progn (treesit-install-language-grammar language)
-                     (push language installed))
+              (progn
+                (treesit-install-language-grammar language)
+                ;; Emacs catches compiler/download errors and warns instead
+                ;; of signaling them.  Its return value is not a success flag.
+                (if (treesit-language-available-p language)
+                    (push language installed)
+                  (push language failed)))
             (error (push language failed)
                    (message "Grammar %s failed: %s" language
                             (error-message-string err)))))))
     (lazyemacs-refresh-language-modes)
+    (setq installed (nreverse installed)
+          failed (nreverse failed))
     (message "Grammars installed: %s%s"
-             (if installed (string-join (mapcar #'symbol-name (nreverse installed)) " ")
+             (if installed (string-join (mapcar #'symbol-name installed) " ")
                "none needed")
              (if failed (format "; failed: %s (see *Messages*)"
-                                (string-join (mapcar #'symbol-name (nreverse failed)) " "))
-               ""))))
+                                (string-join (mapcar #'symbol-name failed) " "))
+               ""))
+    (when failed
+      (user-error "Grammars unavailable: %s (see *Messages* for build errors)"
+                  (string-join (mapcar #'symbol-name failed) " ")))))
 
 (use-package typescript-mode
   :mode (("\\.[cm]?ts\\'" . typescript-mode)

@@ -119,6 +119,10 @@ emacs --batch --load scripts/bootstrap.el --grammars
 ```
 
 Drop `--grammars` to skip compiling tree-sitter grammars.
+If any requested grammar remains unavailable, the command exits unsuccessfully
+after trying the remaining languages. Read the build warnings, install the
+missing compiler or fix network access, and rerun it; installed grammars are
+kept and skipped on the next attempt.
 
 ## 3. First launch
 

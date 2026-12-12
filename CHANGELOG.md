@@ -4,6 +4,41 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ## Unreleased
 
+### Reliability review
+
+- Add sanitized lifecycle diagnostics to the real-child session lock test
+  to investigate a recurrent Windows timeout without changing lock safety.
+
+- Run the complete example startup checks on Emacs builds without native
+  compilation, while retaining isolated native caches on supported builds.
+
+- Add tested practical configuration examples for startup options, extras,
+  personal keys, Python mode and a notes session, linked from the guides.
+
+- Killing a session leaves Dirvish directory-fetch buffers alive until their
+  asynchronous callbacks finish, preventing deleted-buffer errors.
+
+- Session liveness probes always use a verified local directory, including
+  from remote buffers. Unsupported process APIs, unavailable local context,
+  and empty command metadata preserve locks as unknown rather than stale.
+- Source archives always use POSIX paths and mark the shell launcher executable,
+  including when exported from Windows; other source modes are preserved.
+- Python tooling checks receive the same isolated environment as Emacs checks
+  and cannot write bytecode caches into the source tree.
+- Unlocking sessions requires both this host and PID; doctor and session locks
+  share a conservative liveness check that preserves locks on probe errors.
+- Grammar failure summaries and errors preserve the requested language order.
+- Source exports include the optional extras, package lock, shell launcher,
+  contributor instructions, and Python tooling tests.
+- Tests use temporary home and XDG directories, clear inherited check controls,
+  and run the Python tooling regressions even in offline-only mode.
+- Grammar installation verifies that parsers are available and reports failure
+  to batch callers after trying every requested language.
+- Session renaming checks both source and destination locks before changing
+  saved files, tabs, or buffer ownership.
+- The doctor preserves host information in session locks instead of declaring
+  another machine's lock stale based on a local process check.
+
 ### Sessions, the sesh way
 
 - **One picker for everything** (`s-p`, `SPC TAB g`, `SPC p p`, `SPC f p`):
