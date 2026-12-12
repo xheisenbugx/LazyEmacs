@@ -269,6 +269,18 @@ cannot answer."
       ;; A second task with the same title gets its own branch.
       (should (equal (lazyemacs-agent--branch-for root "Fix the parser!" "fake")
                      "agent/fix-the-parser-2"))
+      ;; A failed removal keeps a resumable task and its saved layout.
+      (let ((original (symbol-function 'call-process)))
+        (cl-letf (((symbol-function 'y-or-n-p) #'always)
+                  ((symbol-function 'call-process)
+                   (lambda (program infile output display &rest args)
+                     (if (equal (seq-take args 2) '("worktree" "remove")) 1
+                       (apply original program infile output display args)))))
+          (should-error (lazyemacs-agent-close buffer) :type 'user-error)))
+      (setq buffer (lazyemacs-agent--find (plist-get data :id)))
+      (should (buffer-live-p buffer))
+      (should (eq 'stopped (lazyemacs-agent-state buffer)))
+      (should (lazyemacs-sesh--saved-data "repo-agent-fix-the-parser"))
       (cl-letf (((symbol-function 'y-or-n-p) #'always))
         (lazyemacs-agent-close buffer))
       (should-not (file-directory-p (plist-get data :directory)))

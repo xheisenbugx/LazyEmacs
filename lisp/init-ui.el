@@ -61,8 +61,9 @@
   "Apply the first available preferred font to FRAME."
   (with-selected-frame (or frame (selected-frame))
     (when (display-graphic-p)
-      (when-let* ((font (seq-find (lambda (family)
-                                  (member family (font-family-list)))
+      (when-let* ((families (font-family-list))
+                  (font (seq-find (lambda (family)
+                                  (member family families))
                                 my/preferred-monospace-fonts)))
         (set-face-attribute 'default frame
                             :family font :height lazyemacs-font-height :weight 'regular)
@@ -98,7 +99,8 @@
   :custom
   (doom-modeline-height 20)
   (doom-modeline-buffer-file-name-style 'truncate-upto-project)
-  (doom-modeline-icon t)
+  (doom-modeline-icon lazyemacs-icons)
+  (doom-modeline-buffer-encoding 'nondefault)
   (doom-modeline-minor-modes nil)
   (doom-modeline-workspace-name nil)
   (doom-modeline-project-detection 'project))
@@ -110,10 +112,19 @@
   :commands (hl-todo-next hl-todo-previous)
   :custom
   (hl-todo-keyword-faces
-   '(("TODO" . "#89b4fa") ("FIXME" . "#f38ba8") ("FIX" . "#f38ba8")
-     ("BUG" . "#f38ba8") ("HACK" . "#fab387") ("WARN" . "#f9e2af")
-     ("WARNING" . "#f9e2af") ("PERF" . "#cba6f7") ("NOTE" . "#a6e3a1")
-     ("TEST" . "#94e2d5"))))
+   '(("TODO" . font-lock-keyword-face) ("FIXME" . error) ("FIX" . error)
+     ("BUG" . error) ("HACK" . warning) ("WARN" . warning) ("WARNING" . warning)
+     ("PERF" . font-lock-constant-face) ("NOTE" . success) ("TEST" . success))))
+
+(defun lazyemacs-compact-mode-line (original &rest args)
+  "Omit optional segments in narrow windows while calling ORIGINAL with ARGS."
+  (let ((size-indication-mode (and size-indication-mode (>= (window-width) 95))))
+    (apply original args)))
+
+(with-eval-after-load 'doom-modeline
+  (dolist (segment '(doom-modeline-segment--matches doom-modeline-segment--buffer-size))
+    (when (fboundp segment)
+      (advice-add segment :around #'lazyemacs-compact-mode-line))))
 
 ;; Indent guides, like LazyVim's snacks.indent.  Toggle with `SPC u g'.
 ;; indent-bars itself draws character guides when a buffer is set up in a

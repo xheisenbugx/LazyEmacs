@@ -24,6 +24,8 @@ Windows), documentation, and features are all welcome.
 emacs --init-directory /path/to/your/checkout    # try your change
 python3 scripts/test.py                           # every suite, plus a warning-free byte compile
 python3 scripts/test.py --offline-only            # no packages needed
+python3 scripts/test.py --benchmark               # include isolated workflow timings
+emacs -Q --batch --load scripts/verify-lock.el    # compare versions and Git commits
 LAZYEMACS_TEST_SUITE=lazyvim-keymap-tests.el emacs -Q --batch --load scripts/integration.el
 ```
 
@@ -31,6 +33,11 @@ The runner uses disposable home, XDG, and editor state directories and refuses
 to download packages. The Python tooling regressions run in both modes; run them
 alone with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 Install packages once with `emacs --batch --load scripts/bootstrap.el --grammars`.
+The full suite uses the TypeScript grammar. The optional Ghostel tests also
+need the matching native module. The benchmark includes cache misses and
+hits, local picker assembly, a file visit, symbol completion, search when
+ripgrep is installed, session restore and repeated previews. Measure startup
+and interactive latency separately in a real frame.
 
 ### Changing keys
 
@@ -64,5 +71,5 @@ command execution deserve an explicit note for reviewers.
 
 ## License
 
-The project license has not been chosen yet. Please do not add third-party
-source code until it is.
+LazyEmacs uses [GPL-3.0-or-later](LICENSE). Keep third-party dependencies
+separate and preserve their license notices.

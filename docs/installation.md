@@ -194,6 +194,20 @@ before recording the new versions; <kbd>SPC l l</kbd> lists installed packages.
 
 ### Restoring package versions from the lockfile
 
+In a fresh checkout, add `--locked` for a strict installation. This can
+download packages, move package-managed Git checkouts and rebuild packages.
+The second command only compares installed metadata and works offline.
+
+```sh
+emacs --batch --load scripts/bootstrap.el --locked --grammars
+emacs -Q --batch --load scripts/verify-lock.el
+```
+
+Both commands return a failure if installed versions or Git commits differ.
+Add `--report` to the comparison to list differences without failing. If an
+archive has dropped a version, normal bootstrap installs current dependencies
+and lets you review the differences. No installation step deletes extras.
+
 `lazyemacs-lock.eld` (committed with each release) records the version of every
 package and the exact commit of each package installed from Git. After a fresh
 install or an unwanted update:

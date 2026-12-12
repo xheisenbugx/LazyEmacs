@@ -989,6 +989,158 @@ These are sequential observations, not an atomic OS snapshot."
           (should (string-match-p "unknown (cannot check process here)" report))
           (should-not (string-match-p "STALE" report)))))))
 
+(ert-deftest lazyemacs-sesh/aliases-cannot-delete-live-or-closed-saves ()
+  (lazyemacs-sesh-test
+    (lazyemacs-sesh-test-saved-session "Shop" "a.txt")
+    (let* ((source (lazyemacs-sesh--file "Shop"))
+           (other (lazyemacs-sesh--file "shop"))
+           (original (lazyemacs-sesh--saved-data "Shop")))
+      ;; Simulate the same collision on case-sensitive systems.
+      (unless (file-exists-p other) (copy-file source other))
+      (should-error (lazyemacs-sesh-rename "Shop" "shop") :type 'user-error)
+      (should-error (lazyemacs-sesh--create "shop") :type 'user-error)
+      (lazyemacs-sesh-connect-to "Shop")
+      (should-error (lazyemacs-sesh-rename "Shop" "shop") :type 'user-error)
+      (should (equal (lazyemacs-sesh--current) "Shop"))
+      (should (equal original (lazyemacs-sesh--saved-data "Shop"))))))
+
+(ert-deftest lazyemacs-sesh/rename-verifies-before-retiring-source ()
+  (lazyemacs-sesh-test
+    (lazyemacs-sesh-test-saved-session "source" "a.txt")
+    (let ((original (symbol-function 'lazyemacs-sesh--write-file)))
+      (cl-letf (((symbol-function 'lazyemacs-sesh--write-file)
+                 (lambda (file data)
+                   (funcall original file (if (equal file (lazyemacs-sesh--file "target"))
+                                              '(:name "broken") data)))))
+        (should-error (lazyemacs-sesh-rename "source" "target"))
+        (should (lazyemacs-sesh--saved-data "source"))
+        (should-not (file-exists-p (lazyemacs-sesh--file "target" ".lock")))))))
+
+(ert-deftest lazyemacs-sesh/snapshot-history-survives-rename-and-recovery ()
+  (lazyemacs-sesh-test
+    (let ((root (lazyemacs-sesh-test-project "notes" "a.txt")))
+      (lazyemacs-sesh-connect-to root)
+      (find-file (expand-file-name "a.txt" root))
+      (tab-bar-rename-tab "before")
+      (should (string-search "before" (lazyemacs-sesh-row-label (car (lazyemacs-sesh-rows)))))
+      (let* ((snapshot (lazyemacs-sesh-snapshot "known good"))
+             (dir (file-name-directory snapshot))
+             (lazyemacs-sesh-versions 2))
+        (dotimes (i 4)
+          (tab-bar-rename-tab (format "later%d" i))
+          (lazyemacs-sesh-save "notes"))
+        (should (= 2 (length (directory-files dir nil "^auto-"))))
+        (lazyemacs-sesh-rename "notes" "Renamed")
+        (should (equal dir (lazyemacs-sesh--history-directory (lazyemacs-sesh--saved-data "Renamed"))))
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (&rest _) (url-unhex-string (file-name-nondirectory snapshot)))))
+          (lazyemacs-sesh-recover "Renamed"))
+        (should (equal (lazyemacs-sesh-test-tab-names "Renamed (recovered)") '("before")))
+        (should (equal (lazyemacs-sesh-test-tab-names "Renamed") '("later3")))))))
+
+(ert-deftest lazyemacs-sesh/partial-restore-keeps-last-good-save ()
+  (lazyemacs-sesh-test
+    (let ((root (lazyemacs-sesh-test-project "mixed" "a.txt" "b.txt")))
+      (lazyemacs-sesh-connect-to root)
+      (find-file (expand-file-name "a.txt" root))
+      (my/session-new-layout "missing")
+      (find-file (expand-file-name "b.txt" root))
+      (lazyemacs-sesh-detach "mixed")
+      (delete-file (expand-file-name "b.txt" root))
+      (let ((original (lazyemacs-sesh--saved-data "mixed")))
+        (lazyemacs-sesh-connect-to "mixed")
+        (should (member "mixed" lazyemacs-sesh--unsaveable))
+        (should-not (lazyemacs-sesh--save "mixed" t))
+        (should (equal original (lazyemacs-sesh--saved-data "mixed")))))))
+
+(ert-deftest lazyemacs-sesh/reconnect-preserves-remote-spec ()
+  (dolist (spec '((:file "/ssh:example.invalid:/repo/x.el")
+                  (:dired "/ssh:example.invalid:/repo/")
+                  (:terminal "/ssh:example.invalid:/repo/")))
+    (let ((buffer (lazyemacs-sesh--restore-buffer spec "remote")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (button-at (point)))
+            (should (equal (lazyemacs-sesh--buffer-spec buffer) spec)))
+        (kill-buffer buffer)))))
+
+(ert-deftest lazyemacs-sesh/summary-cache-invalidates-on-external-replace ()
+  (lazyemacs-sesh-test
+    (let ((file (lazyemacs-sesh--file "abc")))
+      (lazyemacs-sesh--write-file file '(:name "abc" :tabs ((:name "one"))))
+      (should (equal (plist-get (car (lazyemacs-sesh--saved)) :tabs) '("one")))
+      (cl-letf (((symbol-function 'lazyemacs-sesh--read-file)
+                 (lambda (_) (ert-fail "Unchanged save was parsed twice"))))
+        (should (lazyemacs-sesh--saved)))
+      (with-temp-file file (insert "(:name \"abc\" :tabs ((:name \"two\")))"))
+      (should (equal (plist-get (car (lazyemacs-sesh--saved)) :tabs) '("two"))))))
+
+(ert-deftest lazyemacs-sesh/one-save-timer-after-reload ()
+  (let ((lazyemacs-sesh--save-timer nil) (lazyemacs-sesh-save-interval 30))
+    (unwind-protect
+        (progn
+          (dotimes (_ 3)
+            (let ((old lazyemacs-sesh--save-timer))
+              (lazyemacs-sesh-reset-timer)
+              (should-not (memq old timer-idle-list))
+              (should (memq lazyemacs-sesh--save-timer timer-idle-list))))
+          (setq lazyemacs-sesh-save-interval nil)
+          (lazyemacs-sesh-reset-timer)
+          (should-not lazyemacs-sesh--save-timer))
+      (when lazyemacs-sesh--save-timer (cancel-timer lazyemacs-sesh--save-timer)))))
+
+(ert-deftest lazyemacs-sesh/unreadable-claim-is-preserved ()
+  (lazyemacs-sesh-test
+    (let ((file (lazyemacs-sesh--file "unknown" ".lock")))
+      (lazyemacs-sesh--write-file file '(:host "example"))
+      (should-error (lazyemacs-sesh--lock "unknown") :type 'user-error)
+      (should (equal '(:host "example") (lazyemacs-sesh--read-file file))))))
+
+(ert-deftest lazyemacs-sesh/concurrent-writers-have-one-owner ()
+  (lazyemacs-sesh-test
+    ;; Both processes wait immediately before acquiring the same lock.
+    ;; Keep the winner alive until the loser has tried to unlock it.
+    (let* ((default-directory lazyemacs-sesh-test-dir)
+           (deadline (+ (float-time) 20))
+           (child
+            '(progn
+               (setq user-emacs-directory default-directory
+                     lazyemacs-sesh-directory default-directory)
+               (require 'init-distribution)
+               (require 'init-sesh-store)
+               (let ((prefix (number-to-string (emacs-pid))))
+                 (write-region "" nil (concat prefix ".ready") nil 'silent)
+                 (with-timeout (25 (kill-emacs 2))
+                   (while (not (file-exists-p "start")) (sleep-for 0.02))
+                   (condition-case nil
+                       (progn (lazyemacs-sesh--lock "race")
+                              (write-region prefix nil "winner" nil 'silent))
+                     (user-error
+                      (ignore-errors (lazyemacs-sesh--unlock "race"))
+                      (write-region prefix nil "loser" nil 'silent)))
+                   (while (not (file-exists-p "stop")) (sleep-for 0.02))))))
+           (processes
+            (cl-loop repeat 2 collect
+                     (start-process "lock race" nil (expand-file-name invocation-name invocation-directory)
+                                    "-Q" "--batch" "-L" my/lisp-directory "--eval"
+                                    (prin1-to-string child)))))
+      (unwind-protect
+          (progn
+            (while (and (< (float-time) deadline) (< (length (directory-files "." nil "\\.ready\\'")) 2))
+              (sleep-for 0.02))
+            (should (= 2 (length (directory-files "." nil "\\.ready\\'"))))
+            (write-region "" nil "start" nil 'silent)
+            (while (and (< (float-time) deadline)
+                        (not (and (file-exists-p "winner") (file-exists-p "loser"))))
+              (sleep-for 0.02))
+            (should (file-exists-p "loser"))
+            (should (equal (lazyemacs-sesh--read-file "winner")
+                           (plist-get (lazyemacs-sesh--read-file "race.lock") :pid))))
+        (write-region "" nil "stop" nil 'silent)
+        (dolist (proc processes)
+          (accept-process-output proc 0.1)
+          (when (process-live-p proc) (delete-process proc)))))))
+
 (setq kill-emacs-hook nil)
 (ert-run-tests-batch-and-exit "lazyemacs-sesh/")
 ;;; sesh-tests.el ends here

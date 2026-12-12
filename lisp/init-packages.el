@@ -88,6 +88,10 @@ visible."
       use-package-expand-minimally t
       use-package-enable-imenu-support t)
 
+(defvar lazyemacs-before-install-hook nil
+  "Batch bootstrap actions after package setup and before the first install.")
+(run-hooks 'lazyemacs-before-install-hook)
+
 ;; Load no-littering before packages choose locations for caches and state.
 ;; Backups and auto-saves themselves are configured in init-core.el.
 (use-package no-littering

@@ -101,9 +101,8 @@
   (global-evil-surround-mode 1))
 
 (use-package evil-nerd-commenter
-  :after evil
-  :demand t
-  :config
+  :commands evilnc-comment-operator
+  :init
   ;; `gc' is a proper Evil operator: combine it with a motion or text object
   ;; (`gcip' comments a paragraph), or use it directly on a Visual selection.
   (evil-define-key '(normal visual) 'global

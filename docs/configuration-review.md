@@ -83,8 +83,7 @@ Useful commands:
 - Emacs 31.1 remains the minimum because result editing uses its native APIs.
   Supporting stable older Emacs releases would require an explicit compatibility
   design and separate tests.
-- The repository still needs its owner's distribution-license decision before
-  it can be presented as an openly licensed release.
+- Update for December 2026. The owner chose [GPL-3.0-or-later](../LICENSE).
 
 ## Upstream references
 

@@ -158,6 +158,18 @@
                                    recentf-list)))
     (consult-recent-file)))
 
+(defun lazyemacs-ripgrep-fallback (original &optional dir initial)
+  "Run ORIGINAL in DIR with INITIAL, falling back to grep when local rg is absent."
+  (cond ((or (file-remote-p (if (stringp dir) dir default-directory))
+             (executable-find "rg"))
+         (funcall original dir initial))
+        ((executable-find "grep")
+         (message "ripgrep unavailable. Using grep. Install rg for faster search")
+         (consult-grep dir initial))
+        (t (user-error "Install ripgrep (rg) or grep for project search"))))
+
+(advice-add 'consult-ripgrep :around #'lazyemacs-ripgrep-fallback)
+
 (defun my/search-cwd ()
   "Search text under the current directory."
   (interactive)

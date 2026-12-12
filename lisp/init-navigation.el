@@ -154,9 +154,10 @@ Runs after `project-try-vc', so only directories outside a repository use it."
   (dirvish-override-dired-mode)
   :custom
   (dirvish-attributes
-   '(vc-state subtree-state nerd-icons collapse git-msg file-time file-size))
+   (append '(vc-state subtree-state) (when lazyemacs-icons '(nerd-icons))
+           '(collapse git-msg file-time file-size)))
   (dirvish-side-attributes
-   '(vc-state nerd-icons collapse file-size))
+   (append '(vc-state) (when lazyemacs-icons '(nerd-icons)) '(collapse file-size)))
   (dirvish-large-directory-threshold 20000)
   (dirvish-mode-line-format
    '(:left (sort symlink) :right (omit yank index)))

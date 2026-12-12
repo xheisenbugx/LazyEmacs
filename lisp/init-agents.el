@@ -153,75 +153,16 @@ the selected text, and {diagnostics} this buffer's errors and warnings."
 (defface lazyemacs-agent-stopped '((t :inherit shadow))
   "Agents not running, which can be resumed.")
 
-(defconst lazyemacs-agent--urgency '(blocked error done working idle stopped)
+(defface lazyemacs-agent-unavailable '((t :inherit shadow))
+  "A terminal without agent status support.")
+
+(defconst lazyemacs-agent--urgency '(blocked error done working idle unavailable stopped)
   "States most urgent first.")
 
 (defconst lazyemacs-agent--attention '(blocked error done)
   "States that need you.")
 
-;;; Agent commands
-
-(defun lazyemacs-agent--safe-prompt (prompt)
-  "Return PROMPT so that a CLI cannot read it as an option."
-  (if (string-prefix-p "-" prompt) (concat " " prompt) prompt))
-
-(defun lazyemacs-agent-claude-args (data resume prompt)
-  "Arguments for Claude Code running agent DATA, RESUME or with PROMPT.
-The conversation id is the agent's id, so resuming finds it exactly."
-  (append (if resume
-              (list "--resume" (plist-get data :id))
-            (append (list "--session-id" (plist-get data :id))
-                    (let ((task (plist-get data :task)))
-                      (and task (not (string-empty-p task)) (list "--name" task)))))
-          (and prompt (not resume) (not (string-empty-p prompt))
-               (list (lazyemacs-agent--safe-prompt prompt)))))
-
-(defun lazyemacs-agent-codex-args (_data resume prompt)
-  "Arguments for Codex, RESUME or with PROMPT.
-Resuming continues the most recent conversation in the agent's directory."
-  (if resume
-      (list "resume" "--last")
-    (and prompt (not (string-empty-p prompt))
-         (list (lazyemacs-agent--safe-prompt prompt)))))
-
-(defun lazyemacs-agent--definition (name)
-  "Return the plist of agent NAME from `lazyemacs-agents'."
-  (cdr (assoc name lazyemacs-agents)))
-
-(defun lazyemacs-agent--installed ()
-  "Return the names of the agents whose program is installed."
-  (seq-filter (lambda (name)
-                (executable-find (plist-get (lazyemacs-agent--definition name) :program)))
-              (mapcar #'car lazyemacs-agents)))
-
-(defun lazyemacs-agent--default ()
-  "Return the agent to start without asking."
-  (let ((installed (lazyemacs-agent--installed)))
-    (cond ((member lazyemacs-agent-default installed) lazyemacs-agent-default)
-          (installed (car installed))
-          (t lazyemacs-agent-default))))
-
-(defun lazyemacs-agent--require-terminal ()
-  "Signal a `user-error' unless agents can run in a Ghostel terminal."
-  (unless (my/ghostel-available-p)
-    (user-error "Agents run in Ghostel terminals, which need Emacs built with module support")))
-
-(defun lazyemacs-agent--command (data resume prompt)
-  "Return the argv starting agent DATA, RESUME or with PROMPT.
-Signal a `user-error' when the agent is unknown or not installed."
-  (let* ((name (plist-get data :agent))
-         (definition (or (lazyemacs-agent--definition name)
-                         (user-error "No agent named %s in `lazyemacs-agents'" name)))
-         (program (plist-get definition :program))
-         (args (plist-get definition :args))
-         (default-directory (plist-get data :directory)))
-    (unless (executable-find program (file-remote-p default-directory))
-      (user-error "%s is not installed (looked for %s)" name program))
-    (cons program
-          (if (functionp args)
-              (funcall args data resume prompt)
-            (append args (and prompt (not resume) (not (string-empty-p prompt))
-                              (list (lazyemacs-agent--safe-prompt prompt))))))))
+(require 'init-agent-providers)
 
 ;;; Agents
 
@@ -387,6 +328,7 @@ from the conversation's transcript, once."
 (defun lazyemacs-agent-state (buffer)
   "Return the state of BUFFER's agent: one of `lazyemacs-agent--urgency'."
   (cond ((not (lazyemacs-agent--running-p buffer)) 'stopped)
+        ((not (fboundp 'ghostel-status-buffer-state)) 'unavailable)
         ((ghostel-status-buffer-state buffer '(blocked error done working idle)))
         (t 'idle)))
 
@@ -410,11 +352,14 @@ from the conversation's transcript, once."
     ('done "done")
     ('working "working")
     ('idle "idle")
+    ('unavailable "status unavailable")
     (_ "stopped")))
 
 (defun lazyemacs-agent--glyph (state)
   "Return STATE's glyph in STATE's face."
-  (propertize (or (alist-get state lazyemacs-agent-glyphs) "?")
+  (propertize (if (and lazyemacs-icons (not (eq state 'unavailable)))
+                  (or (alist-get state lazyemacs-agent-glyphs) "?")
+                (format "[%s]" state))
               'face (intern (format "lazyemacs-agent-%s" state))))
 
 (defun lazyemacs-agent--session-for-directory (directory)
@@ -630,138 +575,7 @@ project root; with prefix argument CHOOSE, ask which agent to start."
        (lazyemacs-agent--make (lazyemacs-agent--choose choose) (lazyemacs-agent--root) "")
        nil 'side))))
 
-;;; Starting agents
-
-(defun lazyemacs-agent--root ()
-  "Return the project root, or the current directory outside a project."
-  (if-let* ((project (project-current nil)))
-      (expand-file-name (project-root project))
-    (expand-file-name default-directory)))
-
-(defun lazyemacs-agent--choose (ask)
-  "Return the agent to start, asking among the installed ones when ASK."
-  (if (not ask)
-      (lazyemacs-agent--default)
-    (completing-read "Agent: " (or (lazyemacs-agent--installed) (mapcar #'car lazyemacs-agents))
-                     nil t nil nil (lazyemacs-agent--default))))
-
-(defun lazyemacs-agent--buffer-name (data)
-  "Return a buffer name for the agent DATA."
-  (generate-new-buffer-name
-   (format "*%s: %s*" (plist-get data :agent)
-           (truncate-string-to-width
-            (let ((task (plist-get data :task)))
-              (if (and task (not (string-empty-p task))) task
-                (file-name-nondirectory (directory-file-name (plist-get data :directory)))))
-            40 nil nil "…"))))
-
-(defun lazyemacs-agent--claim-tab (buffer data)
-  "Name the selected tab after DATA's task and mark it as BUFFER's tab."
-  (tab-bar-rename-tab (truncate-string-to-width
-                       (let ((task (plist-get data :task)))
-                         (if (string-empty-p task) (plist-get data :agent) task))
-                       24 nil nil "…"))
-  (setf (alist-get 'lazyemacs-agent (cdr (tab-bar--current-tab-find))) buffer))
-
-(defun lazyemacs-agent--exec (buffer data resume prompt &optional argv)
-  "Run agent DATA in terminal BUFFER, RESUME or with PROMPT; return BUFFER.
-ARGV, when given, is the command already built by `lazyemacs-agent--command'."
-  (require 'ghostel)
-  (let ((argv (or argv (lazyemacs-agent--command data resume prompt))))
-    (with-current-buffer buffer
-      (setq default-directory (plist-get data :directory))
-      (ghostel-exec buffer (car argv) (cdr argv)))
-    (with-current-buffer buffer
-      (setq-local lazyemacs-agent data
-                  lazyemacs-agent--changed (float-time)
-                  ;; Keep a finished agent's output; RET resumes from the list.
-                  ghostel-kill-buffer-on-exit nil
-                  ;; `done' means unread: looking at the agent acknowledges it.
-                  ghostel-status-auto-acknowledge 'seen
-                  ;; This module notifies about agents itself.
-                  ghostel-notification-functions nil)
-      (add-hook 'kill-buffer-hook #'lazyemacs-agent--schedule-refresh nil t))
-    (lazyemacs-agent--schedule-refresh)
-    buffer))
-
-(defun lazyemacs-agent--start (data prompt display)
-  "Start agent DATA with PROMPT and return its buffer.
-DISPLAY is `tab' for a new tab in this session, `here' to replace this
-tab's windows, or `side' to show it beside the code."
-  (lazyemacs-agent--require-terminal)
-  (let* ((argv (lazyemacs-agent--command data nil prompt))
-         (buffer (get-buffer-create (lazyemacs-agent--buffer-name data))))
-    (with-current-buffer buffer (setq default-directory (plist-get data :directory)))
-    ;; Show the buffer first: the terminal takes the size of its window.
-    (pcase display
-      ('tab (let ((tab-bar-new-tab-choice "*scratch*")) (tab-bar-new-tab))
-            (switch-to-buffer buffer)
-            (lazyemacs-agent--claim-tab buffer data))
-      ('here (delete-other-windows)
-             (switch-to-buffer buffer)
-             (lazyemacs-agent--claim-tab buffer data))
-      (_ (select-window (lazyemacs-agent--display-side buffer))))
-    (condition-case err
-        (lazyemacs-agent--exec buffer data nil prompt argv)
-      (error (kill-buffer buffer)
-             (signal (car err) (cdr err))))))
-
-(defun lazyemacs-agent--slug (text)
-  "Return TEXT as a short branch-name fragment."
-  (let ((slug (string-trim (replace-regexp-in-string "[^a-z0-9]+" "-" (downcase text)) "-+" "-+")))
-    (string-trim-right (truncate-string-to-width slug 40) "-+")))
-
-(defun lazyemacs-agent--branch-for (root task agent)
-  "Return an unused branch name in ROOT's repository for TASK run by AGENT."
-  (let* ((slug (lazyemacs-agent--slug task))
-         (base (concat lazyemacs-agent-branch-prefix
-                       (if (string-empty-p slug)
-                           (format "%s-%s" agent (format-time-string "%m%d-%H%M"))
-                         slug)))
-         (branch base)
-         (suffix 2))
-    (while (lazyemacs-sesh--git root "show-ref" "--verify" "--quiet" (concat "refs/heads/" branch))
-      (setq branch (format "%s-%d" base suffix)
-            suffix (1+ suffix)))
-    branch))
-
-(defun lazyemacs-agent--new-arguments ()
-  "Read the arguments of `lazyemacs-agent-new'."
-  (let* ((agent (lazyemacs-agent--choose current-prefix-arg))
-         (task (read-string (format "Task for %s (empty starts it without one): " agent)))
-         (root (lazyemacs-agent--root))
-         (where (if (and (not (file-remote-p root)) (lazyemacs-sesh--worktrees root))
-                    (pcase (car (read-multiple-choice
-                                 "Run it in"
-                                 '((?h "here" "This checkout, in a new tab of this session")
-                                   (?w "worktree" "A new Git worktree, branch and session"))))
-                      (?w 'worktree)
-                      (_ 'here))
-                  'here)))
-    (list task agent where)))
-
-(defun lazyemacs-agent-new (task agent where)
-  "Start AGENT on TASK, WHERE is `here' or `worktree'; return its buffer.
-Here, the agent gets a new tab in this session.  In a worktree, it gets a
-new branch named after the task, a worktree beside the repository and a
-session of its own, as `SPC TAB w' makes.  TASK is the agent's first
-prompt.  With a prefix argument, ask which agent to start."
-  (interactive (lazyemacs-agent--new-arguments))
-  (let ((root (lazyemacs-agent--root))
-        (task (string-trim task)))
-    (pcase where
-      ('worktree
-       (let* ((base (lazyemacs-sesh--branch root))
-              (branch (lazyemacs-agent--branch-for root task agent)))
-         ;; Check the agent before making a worktree that would sit unused.
-         (lazyemacs-agent--command (lazyemacs-agent--make agent root task) nil nil)
-         (lazyemacs-sesh-worktree-add root branch)
-         (let ((directory (or (lazyemacs-sesh--live-root (lazyemacs-sesh--current))
-                              (user-error "The worktree session has no directory"))))
-           (lazyemacs-agent--start
-            (lazyemacs-agent--make agent directory task :worktree t :branch branch :base base)
-            task 'here))))
-      (_ (lazyemacs-agent--start (lazyemacs-agent--make agent root task) task 'tab)))))
+(require 'init-agent-process)
 
 ;;; Sending context
 
@@ -903,170 +717,7 @@ KIND is `this', `file', `selection' or `diagnostics'."
      (lazyemacs-agent--expand template context (plist-get (lazyemacs-agent--data agent) :directory))
      agent)))
 
-;;; Reviewing and finishing tasks
-
-(defun lazyemacs-agent--directory (buffer)
-  "Return the existing directory BUFFER's agent works in."
-  (let ((directory (plist-get (lazyemacs-agent--data buffer) :directory)))
-    (unless (and directory (file-directory-p directory))
-      (user-error "%s no longer exists" (or directory "The agent's directory")))
-    directory))
-
-(defun lazyemacs-agent--dirty-p (directory)
-  "Return non-nil when DIRECTORY's checkout has uncommitted changes."
-  (let ((status (lazyemacs-sesh--git directory "status" "--porcelain")))
-    (and status (not (string-empty-p (string-trim status))))))
-
-(defun lazyemacs-agent-review (buffer)
-  "Review the changes of BUFFER's agent in Magit.
-A task in its own worktree shows everything since it branched from its
-base, committed or not; other agents show the checkout's status."
-  (interactive (list (lazyemacs-agent--target "Review agent: ")))
-  (let* ((directory (lazyemacs-agent--directory buffer))
-         (base (plist-get (lazyemacs-agent--data buffer) :base))
-         (fork (and base (lazyemacs-sesh--git directory "merge-base" base "HEAD"))))
-    (lazyemacs-agent--visit-session buffer)
-    (let ((default-directory directory))
-      (cond ((not (require 'magit nil t)) (vc-dir directory))
-            ((and fork (not (string-empty-p (string-trim fork))))
-             (magit-diff-working-tree (string-trim fork)))
-            (t (magit-status-setup-buffer directory))))))
-
-(defun lazyemacs-agent-pull-request (buffer)
-  "Push the branch of BUFFER's agent and open a pull request.
-Uncommitted changes come first: the agent can commit them, or Magit opens
-for you to.  The pull request is opened with the GitHub CLI when installed."
-  (interactive (list (lazyemacs-agent--target "Pull request for agent: ")))
-  (let* ((directory (lazyemacs-agent--directory buffer))
-         (branch (or (lazyemacs-sesh--branch directory)
-                     (user-error "%s is not on a Git branch" (abbreviate-file-name directory)))))
-    (cond
-     ((lazyemacs-agent--dirty-p directory)
-      (if (and (lazyemacs-agent--running-p buffer)
-               (y-or-n-p (format "Uncommitted changes in %s.  Ask the agent to commit them? "
-                                 (abbreviate-file-name directory))))
-          (progn (lazyemacs-agent--submit buffer lazyemacs-agent-commit-prompt)
-                 (message "Asked the agent to commit; run SPC a c again when it is done"))
-        (if (require 'magit nil t) (magit-status-setup-buffer directory) (vc-dir directory))
-        (message "Commit the changes, then run SPC a c again")))
-     ((y-or-n-p (format "Push %s to origin and open a pull request? " branch))
-      (let ((default-directory directory))
-        (compile (concat "git push -u origin HEAD"
-                         (if (executable-find "gh") " && gh pr create --web --fill" ""))))
-      (unless (executable-find "gh")
-        (message "Pushing %s; install the GitHub CLI (gh) to open pull requests from here"
-                 branch))))))
-
-(defun lazyemacs-agent--kill (buffer)
-  "Kill agent BUFFER and its process without asking."
-  (when (buffer-live-p buffer)
-    (let ((kill-buffer-query-functions nil)
-          (ghostel-query-before-killing nil))
-      (kill-buffer buffer))))
-
-(defun lazyemacs-agent--swap (old new)
-  "Show NEW wherever agent buffer OLD is shown, and hand it OLD's tabs."
-  (dolist (window (get-buffer-window-list old nil t))
-    (set-window-buffer window new))
-  (dolist (frame (frame-list))
-    (dolist (tab (funcall tab-bar-tabs-function frame))
-      (when (eq old (alist-get 'lazyemacs-agent (cdr tab)))
-        (setf (alist-get 'lazyemacs-agent (cdr tab)) new)))))
-
-(defun lazyemacs-agent--replace (buffer make)
-  "Replace agent BUFFER by the buffer MAKE returns, keeping BUFFER's name.
-MAKE is called with the name; BUFFER is killed afterwards."
-  (let ((name (buffer-name buffer)))
-    (with-current-buffer buffer
-      (rename-buffer (generate-new-buffer-name (concat " " name " (old)"))))
-    (let ((new (funcall make name)))
-      (lazyemacs-agent--swap buffer new)
-      (lazyemacs-agent--kill buffer)
-      (lazyemacs-agent--schedule-refresh)
-      new)))
-
-(defun lazyemacs-agent-stop (buffer)
-  "Stop BUFFER's agent; resume it later with RET or `SPC a R'."
-  (interactive (list (lazyemacs-agent--target "Stop agent: " #'lazyemacs-agent--running-p)))
-  (unless (lazyemacs-agent--managed-p buffer)
-    (user-error "LazyEmacs did not start %s; stop it in its terminal" (buffer-name buffer)))
-  (when (or (not (called-interactively-p 'any))
-            (y-or-n-p (format "Stop %s? " (lazyemacs-agent--title buffer))))
-    (let ((data (buffer-local-value 'lazyemacs-agent buffer)))
-      (lazyemacs-agent--replace buffer (lambda (name) (lazyemacs-agent--placeholder data name))))))
-
-(defun lazyemacs-agent-resume (buffer)
-  "Resume BUFFER's stopped agent, continuing its conversation."
-  (interactive (list (lazyemacs-agent--target
-                      "Resume agent: "
-                      (lambda (buffer) (and (lazyemacs-agent--managed-p buffer)
-                                            (not (lazyemacs-agent--running-p buffer)))))))
-  (when (lazyemacs-agent--running-p buffer)
-    (user-error "%s is already running" (lazyemacs-agent--title buffer)))
-  (lazyemacs-agent--require-terminal)
-  (let* ((data (copy-sequence (buffer-local-value 'lazyemacs-agent buffer)))
-         (argv (progn (lazyemacs-agent--directory buffer)
-                      (lazyemacs-agent--command data t nil))))
-    (unless (get-buffer-window buffer)
-      (lazyemacs-agent-show buffer))
-    (lazyemacs-agent--replace
-     buffer (lambda (name)
-              (let ((new (get-buffer-create name)))
-                ;; Shown before it starts, so the terminal gets the window's size.
-                (lazyemacs-agent--swap buffer new)
-                (lazyemacs-agent--exec new data t nil argv))))))
-
-(defun lazyemacs-agent-close (buffer)
-  "Close the task of BUFFER's agent: stop it and close its tab.
-A task in its own worktree also loses its session and the worktree;
-its branch is kept."
-  (interactive (list (lazyemacs-agent--target "Close agent task: " #'lazyemacs-agent--managed-p)))
-  (let* ((data (lazyemacs-agent--data buffer))
-         (title (lazyemacs-agent--title buffer))
-         (directory (plist-get data :directory))
-         (worktree (and (plist-get data :worktree) directory (file-directory-p directory)
-                        (lazyemacs-sesh--dir directory)))
-         (session (and worktree (lazyemacs-sesh--live-for-root worktree)))
-         (victims (and session (lazyemacs-sesh--kill-candidates session worktree)))
-         force)
-    (when (y-or-n-p (if worktree
-                        (format "Close %s, its session and worktree %s (branch %s stays)? "
-                                title (abbreviate-file-name worktree) (plist-get data :branch))
-                      (format "Close %s? " title)))
-      (when (and worktree
-                 (or (lazyemacs-agent--dirty-p worktree)
-                     (seq-some (lambda (victim) (and (buffer-file-name victim)
-                                                     (buffer-modified-p victim)))
-                               victims)))
-        (unless (yes-or-no-p (format "%s has changes that are not committed.  Delete them? "
-                                     (abbreviate-file-name worktree)))
-          (user-error "Kept %s; commit or stash its changes first" title))
-        (setq force t))
-      ;; Close a task's own tab, unless it is the last one of its session.
-      (let ((index (lazyemacs-agent--tab-index buffer)))
-        (when (and index (not worktree)
-                   (cdr (project-tab-sessions--tabs (lazyemacs-agent--session buffer))))
-          (tab-bar-close-tab (1+ index))))
-      (lazyemacs-agent--kill buffer)
-      (when worktree
-        (let ((main (car (lazyemacs-sesh--worktrees worktree)))
-              (saved (or session (plist-get (lazyemacs-sesh--saved-for-root worktree) :name))))
-          (when session
-            (let ((lazyemacs-sesh--inhibit-save t)) (lazyemacs-sesh--close session)))
-          (dolist (victim victims)
-            (when (buffer-live-p victim)
-              (with-current-buffer victim (set-buffer-modified-p nil))
-              (lazyemacs-agent--kill victim)))
-          (when (and saved (file-exists-p (lazyemacs-sesh--file saved)))
-            (lazyemacs-sesh-forget saved))
-          (with-temp-buffer
-            (let ((default-directory (or main temporary-file-directory)))
-              (unless (eq 0 (apply #'call-process "git" nil t nil "worktree" "remove"
-                                   (append (and force '("--force")) (list worktree))))
-                (user-error "git worktree remove failed: %s" (string-trim (buffer-string))))))))
-      (lazyemacs-agent--schedule-refresh)
-      (message "Closed %s%s" title
-               (if worktree (format "; branch %s is kept" (plist-get data :branch)) "")))))
+(require 'init-agent-review)
 
 ;;; Stopped agents
 
@@ -1090,7 +741,7 @@ its branch is kept."
       (lazyemacs-agent-placeholder-mode)
       (setq-local lazyemacs-agent data
                   lazyemacs-agent--changed (float-time))
-      (setq default-directory (if (and directory (file-directory-p directory))
+      (setq default-directory (if (and directory (not (file-remote-p directory)) (file-directory-p directory))
                                   directory
                                 (expand-file-name "~/")))
       (add-hook 'kill-buffer-hook #'lazyemacs-agent--schedule-refresh nil t)
@@ -1102,7 +753,7 @@ its branch is kept."
                 "\n\nStopped.  RET resumes the conversation, r reviews its changes,\n"
                 "c opens a pull request and x closes the task.\n\n")
         (insert (format "Directory  %s%s\n" (abbreviate-file-name (or directory ""))
-                        (if (and directory (file-directory-p directory)) "" " (gone)")))
+                        (if (and directory (not (file-remote-p directory)) (file-directory-p directory)) "" " (gone)")))
         (when-let* ((branch (plist-get data :branch)))
           (insert (format "Branch     %s%s\n" branch
                           (if-let* ((base (plist-get data :base))) (format " (from %s)" base) ""))))
@@ -1113,13 +764,15 @@ its branch is kept."
 ;;; Saving agents with their sessions
 
 (defconst lazyemacs-agent--saved-keys
-  '(:agent :id :task :name :directory :session :worktree :branch :base :created)
+  '(:agent :id :conversation-id :task :name :directory :session :worktree :branch :base :created)
   "Keys of an agent's data that sessions save.")
 
 (defun lazyemacs-agent--saved-data (buffer &optional session)
   "Return BUFFER's agent data to save, owned by SESSION when given."
   (let ((data (buffer-local-value 'lazyemacs-agent buffer)) result)
-    (dolist (key lazyemacs-agent--saved-keys)
+    (dolist (key (if lazyemacs-private-tasks
+                     (seq-difference lazyemacs-agent--saved-keys '(:task :name))
+                   lazyemacs-agent--saved-keys))
       (when-let* ((value (if (and session (eq key :session)) session (plist-get data key))))
         (setq result (append result (list key value)))))
     result))
@@ -1193,16 +846,35 @@ Claude Code says what it waits for, as in \"approve Write: notes.md\"."
       (when (and (eq lazyemacs-agent-notify t) (not (lazyemacs-agent--emacs-focused-p)))
         (lazyemacs-agent--desktop-notify "Emacs agent" text)))))
 
-(defun lazyemacs-agent--status-changed (_id old new)
+(defun lazyemacs-agent-conversation (buffer id)
+  "Associate Codex BUFFER with conversation UUID ID for future resumes."
+  (interactive (list (lazyemacs-agent--read "Codex agent: ")
+                     (read-string "Conversation UUID: " nil t)))
+  (unless (string-match-p lazyemacs-agent--uuid-pattern id)
+    (user-error "Expected a Codex conversation UUID"))
+  (with-current-buffer buffer
+    (unless (equal (plist-get lazyemacs-agent :agent) "codex")
+      (user-error "Select a managed Codex task"))
+    (setq lazyemacs-agent (plist-put lazyemacs-agent :conversation-id id))
+    (message "Conversation linked. Save the session to keep this ID")))
+
+(defun lazyemacs-agent--status-changed (id old new)
   "Note an agent's status change from OLD to NEW; in the terminal buffer.
 A member of `ghostel-program-status-functions'."
   (when (lazyemacs-agent-p (current-buffer))
+    ;; Only explicit UUIDs from Codex identify resumable conversations.
+    (when (and (equal (plist-get lazyemacs-agent :agent) "codex")
+               (equal (plist-get new :app) "codex") (stringp id)
+               (string-match-p lazyemacs-agent--uuid-pattern id)
+               (not (plist-get lazyemacs-agent :conversation-id)))
+      (setq lazyemacs-agent (plist-put lazyemacs-agent :conversation-id id)))
     (setq lazyemacs-agent--changed (float-time))
     (let ((state (plist-get new :state)))
       (when (and lazyemacs-agent
                  (memq state lazyemacs-agent--attention)
                  (not (eq state (plist-get old :state)))
-                 (not (ghostel--buffer-focused-p (current-buffer))))
+                 (not (and (fboundp 'ghostel--buffer-focused-p)
+                           (ghostel--buffer-focused-p (current-buffer)))))
         (lazyemacs-agent--notify (current-buffer) state)))
     (lazyemacs-agent--schedule-refresh)))
 
@@ -1212,254 +884,7 @@ A member of `ghostel-program-status-functions'."
     (with-current-buffer buffer (setq lazyemacs-agent--changed (float-time)))
     (lazyemacs-agent--schedule-refresh)))
 
-;;; Mode line and tab bar
-
-(defvar lazyemacs-agent--snapshot nil
-  "Agents at the last refresh, as (BUFFER STATE SESSION), most urgent first.")
-
-(defvar lazyemacs-agent--mode-line-text nil
-  "The mode line's agent counts, or nil when nothing counts.")
-
-(defvar lazyemacs-agent--refresh-timer nil)
-
-(defun lazyemacs-agent--schedule-refresh (&rest _)
-  "Refresh the agent indicators soon, once for a burst of changes."
-  (unless lazyemacs-agent--refresh-timer
-    (setq lazyemacs-agent--refresh-timer
-          (run-with-timer 0.05 nil #'lazyemacs-agent--refresh))))
-
-(defun lazyemacs-agent--counts (entries states)
-  "Return \"◆1 ●2\" counting ENTRIES in each of STATES, or nil."
-  (let ((parts (delq nil (mapcar (lambda (state)
-                                   (let ((count (seq-count (lambda (entry) (eq (nth 1 entry) state))
-                                                           entries)))
-                                     (and (> count 0)
-                                          (propertize (format "%s%d" (alist-get state lazyemacs-agent-glyphs) count)
-                                                      'face (intern (format "lazyemacs-agent-%s" state))))))
-                                 states))))
-    (and parts (string-join parts " "))))
-
-(defvar-keymap lazyemacs-agent--mode-line-map
-  :doc "Clicks on the agent counts."
-  "<mode-line> <mouse-1>" #'lazyemacs-agent-select)
-
-(defun lazyemacs-agent--refresh ()
-  "Recompute the agent snapshot and the views showing it."
-  (when (timerp lazyemacs-agent--refresh-timer)
-    (cancel-timer lazyemacs-agent--refresh-timer))
-  (setq lazyemacs-agent--refresh-timer nil)
-  (setq lazyemacs-agent--snapshot
-        (mapcar (lambda (buffer)
-                  (list buffer (lazyemacs-agent-state buffer) (lazyemacs-agent--session buffer)))
-                (lazyemacs-agent--sorted (lazyemacs-agent-buffers))))
-  (setq lazyemacs-agent--mode-line-text
-        (when-let* ((text (lazyemacs-agent--counts lazyemacs-agent--snapshot
-                                                   '(blocked error done working))))
-          (propertize (concat " " text " ")
-                      'mouse-face 'mode-line-highlight
-                      'local-map lazyemacs-agent--mode-line-map
-                      'help-echo (mapconcat (pcase-lambda (`(,buffer ,state ,session))
-                                              (format "%s %s — %s (%s)"
-                                                      (alist-get state lazyemacs-agent-glyphs)
-                                                      (lazyemacs-agent--title buffer)
-                                                      (lazyemacs-agent--describe buffer state)
-                                                      (or session "no session")))
-                                            lazyemacs-agent--snapshot "\n"))))
-  (force-mode-line-update t)
-  (lazyemacs-agents--sidebar-refresh))
-
-(defun lazyemacs-agent-mode-line-string ()
-  "Return the agent counts for the mode line."
-  (and lazyemacs-agent-mode-line lazyemacs-agent--mode-line-text))
-
-(defvar lazyemacs-agent-mode-line-construct '(:eval (lazyemacs-agent-mode-line-string))
-  "Mode line construct counting agents by state.")
-(put 'lazyemacs-agent-mode-line-construct 'risky-local-variable t)
-
-(defun lazyemacs-agent-tab-bar-item ()
-  "Tab bar items for other sessions with agents that need you."
-  (let ((current (lazyemacs-sesh--current))
-        sessions)
-    (pcase-dolist (`(,buffer ,state ,session) lazyemacs-agent--snapshot)
-      (when (and session (not (equal session current))
-                 (memq state lazyemacs-agent--attention)
-                 (not (assoc session sessions)))
-        (push (list session buffer state) sessions)))
-    (mapcar (pcase-lambda (`(,session ,buffer ,state))
-              `(,(intern (format "lazyemacs-agent-session-%s" session))
-                menu-item
-                ,(concat " " (propertize session 'face 'shadow) (lazyemacs-agent--glyph state) " ")
-                ,(lambda () (interactive) (lazyemacs-agent-show buffer))
-                :help ,(format "%s: %s %s" session (lazyemacs-agent--title buffer)
-                               (lazyemacs-agent--describe buffer state))))
-            (nreverse sessions))))
-
-(defvar lazyemacs-agent--tab-name-format nil
-  "The tab name format function that agents' tab names extend.")
-
-(defun lazyemacs-agent-tab-name-format (tab index)
-  "Format TAB at INDEX, followed by the state of the agent it holds."
-  (let ((name (funcall (or lazyemacs-agent--tab-name-format #'tab-bar-tab-name-format-default)
-                       tab index))
-        (buffer (alist-get 'lazyemacs-agent (cdr tab))))
-    (if (and (bufferp buffer) (buffer-live-p buffer))
-        (concat name (lazyemacs-agent--glyph (lazyemacs-agent-state buffer)) " ")
-      name)))
-
-;;; Sidebar
-
-(defvar lazyemacs-agents-buffer-name "*Agents*"
-  "Name of the agents sidebar buffer.")
-
-(defvar lazyemacs-agents--sidebar-timer nil
-  "Timer that keeps the sidebar's ages current while it is shown.")
-
-(defun lazyemacs-agents--at-point ()
-  "Return the agent on the sidebar line at point."
-  (or (get-text-property (point) 'lazyemacs-agent)
-      (user-error "No agent on this line")))
-
-(defun lazyemacs-agents-show-at-point ()
-  "Show the agent on this line, keeping the sidebar."
-  (interactive)
-  (let ((buffer (lazyemacs-agents--at-point)))
-    (select-window (or (window-main-window) (selected-window)))
-    (lazyemacs-agent-show buffer)))
-
-(defmacro lazyemacs-agents--at-point-command (command)
-  "Return a command running COMMAND on the sidebar line's agent."
-  `(lambda () ,(format "Run `%s' on the agent at point." command)
-     (interactive)
-     (,command (lazyemacs-agents--at-point))))
-
-(defconst lazyemacs-agents-keys
-  '(("RET" . "show") ("n" . "new task") ("r" . "review") ("c" . "pull request")
-    ("s" . "stop") ("R" . "resume") ("x" . "close") ("g" . "refresh")
-    ("j" . "down") ("k" . "up") ("q" . "hide"))
-  "The sidebar's keys and what they do, as `lazyemacs-agents-help' lists them.")
-
-(defun lazyemacs-agents-refresh ()
-  "Redraw the sidebar and the agent indicators now."
-  (interactive)
-  (lazyemacs-agent--refresh))
-
-(defun lazyemacs-agents-help ()
-  "List the sidebar's keys in the echo area."
-  (interactive)
-  (message "%s" (mapconcat (pcase-lambda (`(,key . ,label))
-                             (concat (propertize key 'face 'help-key-binding) " " label))
-                           lazyemacs-agents-keys "  ")))
-
-(defvar-keymap lazyemacs-agents-mode-map
-  :doc "Keys of the agents sidebar."
-  :parent special-mode-map
-  "?" #'lazyemacs-agents-help
-  "RET" #'lazyemacs-agents-show-at-point
-  "j" #'next-line
-  "k" #'previous-line
-  "n" #'lazyemacs-agent-new
-  "g" #'lazyemacs-agents-refresh
-  "r" (lazyemacs-agents--at-point-command lazyemacs-agent-review)
-  "c" (lazyemacs-agents--at-point-command lazyemacs-agent-pull-request)
-  "s" (lazyemacs-agents--at-point-command lazyemacs-agent-stop)
-  "R" (lazyemacs-agents--at-point-command lazyemacs-agent-resume)
-  "x" (lazyemacs-agents--at-point-command lazyemacs-agent-close))
-
-(define-derived-mode lazyemacs-agents-mode special-mode "Agents"
-  "The agents of every session, most urgent first.
-\\{lazyemacs-agents-mode-map}"
-  (setq-local truncate-lines t
-              cursor-type nil
-              display-line-numbers nil))
-
-(defun lazyemacs-agents--render ()
-  "Draw the sidebar in the current buffer."
-  (let* ((inhibit-read-only t)
-         (line (line-number-at-pos))
-         (window (get-buffer-window (current-buffer)))
-         (width (if window (window-width window) lazyemacs-agent-sidebar-width))
-         (groups nil))
-    (pcase-dolist (`(,buffer ,state ,session) lazyemacs-agent--snapshot)
-      (let ((group (or session "No session")))
-        (if-let* ((entry (assoc group groups)))
-            (setcdr entry (append (cdr entry) (list (cons buffer state))))
-          (setq groups (append groups (list (list group (cons buffer state))))))))
-    (erase-buffer)
-    (insert (propertize " Agents" 'face 'bold)
-            (propertize "  n new · RET show · ? keys" 'face 'shadow) "\n")
-    (unless groups
-      (insert "\n " (propertize "No agents.  n starts one." 'face 'shadow) "\n"))
-    (pcase-dolist (`(,group . ,entries) groups)
-      (insert "\n " (propertize group 'face (if (equal group (lazyemacs-sesh--current))
-                                              'font-lock-keyword-face 'font-lock-function-name-face))
-              "\n")
-      (pcase-dolist (`(,buffer . ,state) entries)
-        (let* ((age (lazyemacs-agent--age buffer))
-               (title (truncate-string-to-width (lazyemacs-agent--title buffer)
-                                                (max 8 (- width (length age) 7)) nil nil "…")))
-          (insert (propertize
-                   (concat "  " (lazyemacs-agent--glyph state) " " title
-                           (make-string (max 1 (- width (string-width title) (length age) 6)) ?\s)
-                           (propertize age 'face 'shadow) "\n")
-                   'lazyemacs-agent buffer
-                   'help-echo (format "%s — %s%s" (plist-get (lazyemacs-agent--data buffer) :agent)
-                                      (lazyemacs-agent--describe buffer state)
-                                      (if-let* ((message (lazyemacs-agent--message buffer)))
-                                          (concat ": " message) "")))))))
-    (goto-char (point-min))
-    (forward-line (1- line))))
-
-(defun lazyemacs-agents--sidebar-refresh ()
-  "Redraw the sidebar when it is shown; stop its timer when it is not."
-  (if-let* ((buffer (get-buffer lazyemacs-agents-buffer-name))
-            ((get-buffer-window buffer t)))
-      (with-current-buffer buffer (lazyemacs-agents--render))
-    (when (timerp lazyemacs-agents--sidebar-timer)
-      (cancel-timer lazyemacs-agents--sidebar-timer)
-      (setq lazyemacs-agents--sidebar-timer nil))))
-
-(defun lazyemacs-agents-sidebar ()
-  "Show or hide the sidebar listing every session's agents."
-  (interactive)
-  (let ((buffer (get-buffer-create lazyemacs-agents-buffer-name)))
-    (if-let* ((window (get-buffer-window buffer)))
-        (delete-window window)
-      (with-current-buffer buffer
-        (unless (derived-mode-p 'lazyemacs-agents-mode) (lazyemacs-agents-mode)))
-      (display-buffer-in-side-window
-       buffer `((side . right) (slot . 1) (window-width . ,lazyemacs-agent-sidebar-width)
-                (preserve-size . (t . nil))
-                (window-parameters (no-delete-other-windows . t))))
-      (lazyemacs-agent--refresh)
-      (unless (timerp lazyemacs-agents--sidebar-timer)
-        (setq lazyemacs-agents--sidebar-timer
-              (run-with-timer 30 30 #'lazyemacs-agents--sidebar-refresh))))))
-
-;;; Dashboard and doctor
-
-(defun lazyemacs-agent-dashboard-insert (indent width)
-  "Insert up to five agents into the dashboard at INDENT, WIDTH wide."
-  (when-let* ((entries (seq-take (or lazyemacs-agent--snapshot
-                                     (progn (lazyemacs-agent--refresh) lazyemacs-agent--snapshot))
-                                 5)))
-    (insert "\n" (make-string indent ?\s)
-            (propertize "Agents" 'face 'lazyemacs-dashboard-heading) "\n")
-    (pcase-dolist (`(,buffer ,state ,session) entries)
-      (let* ((where (or session ""))
-             (label (truncate-string-to-width (lazyemacs-agent--title buffer)
-                                              (max 10 (- width (length where) 4)) nil nil "…")))
-        (insert (make-string indent ?\s) (lazyemacs-agent--glyph state) " ")
-        (insert-text-button label 'action (lambda (_) (lazyemacs-agent-show buffer))
-                            'follow-link t)
-        (insert (make-string (max 1 (- width (string-width label) (length where) 2)) ?\s)
-                (propertize where 'face 'shadow) "\n")))))
-
-(defun lazyemacs-agent-doctor-section ()
-  "Print which agents are installed."
-  (princ "\nCoding agents (optional; SPC a)\n")
-  (pcase-dolist (`(,name . ,definition) lazyemacs-agents)
-    (let ((program (plist-get definition :program)))
-      (princ (format "%-26s %s %s\n" name program (if (executable-find program) "ok" "not installed"))))))
+(require 'init-agent-views)
 
 ;;; Embark actions
 

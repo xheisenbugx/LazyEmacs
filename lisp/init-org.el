@@ -24,6 +24,30 @@ beginning of the next line for every other heading, as required by
         nil
       (line-beginning-position 2))))
 
+(defvar org-capture-templates)
+(defvar org-directory)
+
+(defun my/org-project-capture ()
+  "Capture a task with a source link in this project's agenda file."
+  (interactive)
+  (require 'org)
+  (require 'org-capture)
+  (let* ((root (project-root (project-current t)))
+         (file (expand-file-name
+                (format "project-%s-%s.org" (file-name-nondirectory (directory-file-name root))
+                        (substring (secure-hash 'sha256 root) 0 8))
+                org-directory))
+         (org-capture-templates
+          `(("p" "Project task" entry (file+headline ,file "Tasks")
+             "* TODO %?\n  %U\n  %a\n%i"))))
+    (org-capture nil "p")))
+
+(defun my/org-search ()
+  "Search the notes and project tasks under the Org directory."
+  (interactive)
+  (require 'org)
+  (consult-ripgrep org-directory))
+
 (defun my/org-agenda-dashboard ()
   "Open the focused daily agenda dashboard."
   (interactive)

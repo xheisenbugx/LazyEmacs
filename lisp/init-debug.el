@@ -27,11 +27,23 @@
 
 (declare-function dape--live-connections "dape")
 
+(defvar-local my/debug-profiles nil
+  "Reviewed Dape configurations as (NAME . PLIST) pairs for this project.
+Use symbols for NAME, as in `dape-configs'.  Profiles can launch programs.")
+
+(defvar dape-configs)
+(defun my/debug-profile ()
+  "Choose a project profile, keeping Dape's prompts and session safeguards."
+  (interactive)
+  (require 'dape)
+  (let ((dape-configs (or my/debug-profiles dape-configs)))
+    (call-interactively #'dape)))
+
 (defun my/debug-continue ()
   "Continue the running debug session, or start a new one."
   (interactive)
   (require 'dape)
-  (if (dape--live-connections)
+  (if (and (fboundp 'dape--live-connections) (dape--live-connections))
       (call-interactively #'dape-continue)
     (call-interactively #'dape)))
 

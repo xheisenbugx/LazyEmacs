@@ -19,12 +19,29 @@
   "Compilation buffers indexed by canonical project root.")
 (defvar my/project-last-tests nil
   "Last focused test command for each canonical project root.")
+(defvar my/project-test-results nil
+  "Most recent test outcome and completion time per package.")
+
 (defvar my/project-test-buffers (make-hash-table :test #'equal)
   "Focused test output buffers, separate from general task output.")
-(with-eval-after-load 'savehist
-  (add-to-list 'savehist-additional-variables 'my/project-last-tasks)
-  (add-to-list 'savehist-additional-variables 'my/project-last-tests)
-  (add-to-list 'savehist-additional-variables 'my/project-task-history))
+(defvar savehist-ignored-variables)
+(defvar savehist-additional-variables)
+(defvar my/agent-task-history nil)
+
+(defun lazyemacs-task-history-policy ()
+  "Keep private tasks out of both minibuffer history and extra saved lists."
+  (dolist (var '(my/project-last-tasks my/project-last-tests my/project-task-history
+                 my/agent-task-history my/project-test-results))
+    (if lazyemacs-private-tasks
+        (progn
+          (setq savehist-additional-variables (delq var savehist-additional-variables))
+          (add-to-list 'savehist-ignored-variables var))
+      (add-to-list 'savehist-additional-variables var)))
+  (when lazyemacs-private-tasks
+    (dolist (var '(compile-history lazyemacs-agent-history))
+      (add-to-list 'savehist-ignored-variables var))))
+
+(with-eval-after-load 'savehist (lazyemacs-task-history-policy))
 
 (defconst my/task-manifests
   '("package.json" "pyproject.toml" "go.mod" "Cargo.toml")
@@ -54,12 +71,27 @@ uses its own package.json; otherwise it is the project root."
         (json-parse-buffer :object-type 'alist :array-type 'list)))))
 
 (defun my/task-package-manager (root)
-  "Determine ROOT's package manager from its lockfile."
-  (cond ((file-exists-p (expand-file-name "pnpm-lock.yaml" root)) "pnpm")
-        ((or (file-exists-p (expand-file-name "bun.lock" root))
-             (file-exists-p (expand-file-name "bun.lockb" root))) "bun")
-        ((file-exists-p (expand-file-name "yarn.lock" root)) "yarn")
-        (t "npm")))
+  "Resolve the closest package manager between ROOT and the project boundary."
+  (let* ((dir (file-name-as-directory (file-truename root)))
+         (project (project-current nil dir))
+         (boundary (if project (file-name-as-directory (file-truename (project-root project))) dir))
+         manager)
+    (while (and dir (not manager)
+                (or (equal dir boundary) (file-in-directory-p dir boundary)))
+      (let ((field (alist-get 'packageManager (my/task-package dir))))
+        (setq manager
+              (cond
+               ((and (stringp field)
+                     (string-match "\\`\\(npm\\|pnpm\\|yarn\\|bun\\)\\(?:@\\|\\'\\)" field))
+                (match-string 1 field))
+               ((file-exists-p (expand-file-name "pnpm-lock.yaml" dir)) "pnpm")
+               ((or (file-exists-p (expand-file-name "bun.lock" dir))
+                    (file-exists-p (expand-file-name "bun.lockb" dir))) "bun")
+               ((file-exists-p (expand-file-name "yarn.lock" dir)) "yarn")
+               ((file-exists-p (expand-file-name "package-lock.json" dir)) "npm"))))
+      (let ((parent (file-name-directory (directory-file-name dir))))
+        (setq dir (unless (or (equal dir boundary) (equal dir parent)) parent))))
+    (or manager "npm")))
 
 (defun my/task-python-command (root)
   "Return a pytest command using ROOT's environment without installing tools."
@@ -74,12 +106,13 @@ uses its own package.json; otherwise it is the project root."
 
 (defun my/task-choices (root)
   "Discover package scripts and common test/build commands in ROOT."
-  (append
+  (let ((manager (my/task-package-manager root)))
+    (append
    my/project-tasks
    (mapcar (lambda (script)
              (let ((name (symbol-name (car script))))
                (cons (concat "script: " name)
-                     (format "%s run %s" (my/task-package-manager root)
+                     (format "%s run %s" manager
                              (shell-quote-argument name)))))
            (alist-get 'scripts (my/task-package root)))
    (when (file-exists-p (expand-file-name "pyproject.toml" root))
@@ -89,7 +122,7 @@ uses its own package.json; otherwise it is the project root."
    (when (file-exists-p (expand-file-name "Cargo.toml" root))
      '(("test: Rust" . "cargo test") ("build: Rust" . "cargo build")))
    (when (file-exists-p (expand-file-name "Makefile" root))
-     '(("build: make" . "make")))))
+     '(("build: make" . "make"))))))
 
 (defun my/task-read-command (root)
   "Pick a ROOT task, or enter a custom command."
@@ -111,7 +144,14 @@ uses its own package.json; otherwise it is the project root."
                                        (file-in-directory-p buffer-file-name root))))
     (let ((buffer (compilation-start command 'compilation-mode (lambda (_) name))))
       (if test
-          (setf (alist-get root my/project-last-tests nil nil #'equal) command)
+          (progn
+            (setf (alist-get root my/project-last-tests nil nil #'equal) command)
+            (with-current-buffer buffer
+              (add-hook 'compilation-finish-functions
+                        (lambda (output status)
+                          (when (eq output (gethash root my/project-test-buffers))
+                            (my/test-result root status)))
+                        nil t)))
         (setf (alist-get root my/project-last-tasks nil nil #'equal) command))
       (puthash root buffer (if test my/project-test-buffers my/project-task-buffers))
       buffer)))
@@ -283,6 +323,84 @@ With NEAREST, narrow to the surrounding supported test."
          (command (alist-get root my/project-last-tests nil nil #'equal)))
     (unless command (user-error "No previous focused test; use SPC tt or SPC tr"))
     (my/task-run root command t)))
+
+(defun my/test-result (root status)
+  "Record completion STATUS for ROOT, excluding command text and output."
+  (setf (alist-get root my/project-test-results nil nil #'equal)
+        (list (cond ((string-prefix-p "finished" status) 'passed)
+                    ((string-prefix-p "exited abnormally" status) 'failed)
+                    (t 'interrupted))
+              (float-time))))
+
+(defun my/project-test-failed ()
+  "Re-run failures using pytest or Jest's runner cache."
+  (interactive)
+  (let* ((root (my/task-root))
+         (command (my/task-test-all-command root)))
+    (my/task-run
+     root (cond ((string-match-p "\\bpytest\\'" command)
+                 (concat command " --lf --lfnf=none"))
+                ((string-suffix-p " jest" command) (concat command " --onlyFailures"))
+                (t (user-error "Failure filtering needs pytest or Jest. Use SPC t l to rerun the last command")))
+     t)))
+
+(defun my/test--visit (file &optional line)
+  "Go to LINE of FILE in the original project."
+  (find-file file)
+  (when line (goto-char (point-min)) (forward-line (1- line)) (end-of-line)))
+
+(defun my/test--cases (file)
+  "Read likely tests in FILE only when requested, without evaluating it."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (let (cases)
+      (while (re-search-forward
+              "^[ \t]*\\(?:\\(?:async +\\)?def +test_\\|func +Test\\|\\(?:it\\|test\\) *(\\).*"
+              nil t)
+        (push (cons (string-trim (match-string-no-properties 0)) (line-number-at-pos)) cases))
+      (nreverse cases))))
+
+(defun my/test--show-file (file)
+  "List test definitions as navigation targets for FILE."
+  (let ((cases (my/test--cases file)))
+    (lazyemacs--page
+     "Test cases"
+     (lambda ()
+       (insert-text-button (file-name-nondirectory file)
+                           'action (lambda (_) (my/test--visit file)))
+       (insert "  SPC t t runs the file\n\n")
+       (insert "Visit a test and press SPC t r to run it.\n\n")
+       (pcase-dolist (`(,title . ,line) cases)
+         (insert-text-button (format "%5d   %s" line title)
+                             'action (lambda (_) (my/test--visit file line)))
+         (insert "\n"))))))
+
+(defun my/project-test-explorer ()
+  "Browse Python, Go and JS/TS tests in the current package."
+  (interactive)
+  (let* ((project (project-current t))
+         (root (my/task-root))
+         (result (alist-get root my/project-test-results nil nil #'equal))
+         (files (project-files project (list root))))
+    (lazyemacs--page
+     "Project tests"
+     (lambda ()
+       (setq-local default-directory root)
+       (insert root "\n")
+       (when result
+         (insert (format "Last run   %s   %s\n" (car result)
+                         (format-time-string "%F %R" (cadr result)))))
+       (insert-text-button "Run all" 'action (lambda (_) (my/project-test-all)))
+       (insert "   ")
+       (insert-text-button "Output" 'action (lambda (_) (my/project-test-output)))
+       (insert "\n\n")
+       (dolist (file (sort files #'string<))
+         (when (string-match-p
+                "\\`\\(?:test_.*\\.py\\|.*_test\\.\\(?:go\\|py\\)\\|.*\\.\\(?:test\\|spec\\)\\.[jt]sx?\\)\\'"
+                (file-name-nondirectory file))
+           (insert-text-button (file-relative-name file root)
+                               'action (lambda (_) (my/test--show-file file)))
+           (insert "\n")))))))
 
 (defun my/project-test-output ()
   "Show this project's focused test output."

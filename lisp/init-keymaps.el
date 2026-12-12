@@ -170,6 +170,7 @@ PARENT, when non-nil, supplies inherited bindings (used for `SPC w')."
    ("L" "Log point" dape-breakpoint-log)
    ("o" "Step out" dape-step-out)
    ("O" "Step over" dape-next)
+   ("g" "Project debug profiles" my/debug-profile)
    ("P" "Pause" dape-pause)
    ("r" "Toggle REPL" dape-repl)
    ("s" "Session" dape-select-session)
@@ -246,6 +247,10 @@ PARENT, when non-nil, supplies inherited bindings (used for `SPC w')."
 (lazyemacs-define-leader-map
  'my/leader-help-prefix
  '(("c" "Command" helpful-command)
+   ("?" "Guided tour" lazyemacs-tour)
+   ("a" "Search leader commands" lazyemacs-commands)
+   ("I" "Inspect setting" lazyemacs-inspect)
+   ("P" "Startup profile" lazyemacs-profile)
    ("D" "LazyEmacs doctor" lazyemacs-doctor)
    ("f" "Function" helpful-callable)
    ("i" "Info manuals" info)
@@ -291,6 +296,8 @@ PARENT, when non-nil, supplies inherited bindings (used for `SPC w')."
  '(("a" "Agenda" org-agenda)
    ("c" "Capture" org-capture)
    ("d" "Daily dashboard" my/org-agenda-dashboard)
+   ("p" "Capture project task" my/org-project-capture)
+   ("s" "Search notes" my/org-search)
    ("l" "Store link" org-store-link)))
 
 (lazyemacs-define-leader-map
@@ -300,12 +307,13 @@ PARENT, when non-nil, supplies inherited bindings (used for `SPC w')."
    ("d" "Dired" project-dired)
    ("f" "Find file" project-find-file)
    ("k" "Kill buffers" project-kill-buffers)
+   ("w" "Workspace overview" lazyemacs-workspaces)
    ("p" "Projects and sessions" lazyemacs-sesh-connect)
    ("s" "Search" consult-ripgrep)))
 
 (lazyemacs-define-leader-map
  'my/leader-session-prefix
- '(("d" "Don't save current session" lazyemacs-sesh-stop-saving)
+ '(("d" "Pause all session saving" lazyemacs-sesh-stop-saving)
    ("f" "Private config" my/open-init-file)
    ("i" "Import old desktop" lazyemacs-sesh-import-desktop)
    ("l" "Restore last session" lazyemacs-sesh-restore-last)
@@ -313,6 +321,9 @@ PARENT, when non-nil, supplies inherited bindings (used for `SPC w')."
    ("q" "Quit all" save-buffers-kill-emacs)
    ("r" "Reload module" my/reload-init-file)
    ("s" "Restore session" lazyemacs-sesh-restore)
+   ("v" "Snapshot session" lazyemacs-sesh-snapshot)
+   ("V" "Recover session or layout" lazyemacs-sesh-recover)
+   ("t" "Review and revoke trust" lazyemacs-sesh-revoke-trust)
    ("S" "Save session" lazyemacs-sesh-save-all)))
 
 (lazyemacs-define-leader-map
@@ -350,6 +361,8 @@ PARENT, when non-nil, supplies inherited bindings (used for `SPC w')."
 (lazyemacs-define-leader-map
  'my/leader-test-prefix
  '(("l" "Run last" my/project-test-last)
+   ("e" "Explore tests" my/project-test-explorer)
+   ("F" "Rerun failures (pytest or Jest)" my/project-test-failed)
    ("o" "Show output" my/project-test-output)
    ("r" "Run nearest" my/project-test-nearest)
    ("S" "Stop" my/project-test-stop)
@@ -439,6 +452,8 @@ PARENT, when non-nil, supplies inherited bindings (used for `SPC w')."
 (lazyemacs-define-leader-map
  'my/leader-agent-prefix
  '(("a" "Toggle agent" lazyemacs-agent-toggle)
+   ("C" "Compare agent branches" lazyemacs-agent-compare)
+   ("I" "Set Codex conversation ID" lazyemacs-agent-conversation)
    ("c" "Commit, push and open PR" lazyemacs-agent-pull-request)
    ("d" "Detach (hide) agent" lazyemacs-agent-detach)
    ("f" "Send file" lazyemacs-agent-send-file)

@@ -8,6 +8,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
 
 jobs:
   offline:
@@ -65,13 +67,18 @@ jobs:
         with:
           python-version: "3.x"
       - name: Cache packages
+        id: packages
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         uses: actions/cache@v4
         with:
           path: |
             elpa
             var/treesit
-          key: ${{ runner.os }}-elpa-${{ hashFiles('lisp/*.el') }}
-          restore-keys: ${{ runner.os }}-elpa-
+            tree-sitter
+          key: ${{ runner.os }}-${{ runner.arch }}-emacs-31.1-${{ hashFiles('lazyemacs-lock.eld', 'lisp/**/*.el', 'scripts/bootstrap.el', 'early-init.el', 'init.el') }}
+      - name: Report restored cache drift
+        if: steps.packages.outputs.cache-hit == 'true'
+        run: emacs -Q --batch --load scripts/verify-lock.el --report
       - name: Install packages and grammars
         if: runner.os != 'Windows'
         run: emacs --batch --load scripts/bootstrap.el --grammars
@@ -96,5 +103,43 @@ jobs:
           --eval "(unless (featurep 'ghostel-module) (error \"Ghostel module did not load\"))"
       - name: Run every test suite
         run: python scripts/test.py
+      - name: Surface Windows integration failures
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: '"Windows integration failed. Inspect the failing step above." >> $env:GITHUB_STEP_SUMMARY'
+      - name: Report installed package drift
+        run: emacs -Q --batch --load scripts/verify-lock.el --report
+      - name: Terminal check
+        if: runner.os == 'Linux'
+        run: |
+          TERM=xterm-256color timeout 60 script -qec 'stty rows 24 cols 80 && emacs -nw --init-directory . -l scripts/smoke.el' /dev/null
+      # setup-emacs provides Nix and a terminal-only Emacs. Use the X11
+      # build of 31.1 for both the daemon and its client under Xvfb.
+      - name: Graphical client check
+        if: runner.os == 'Linux'
+        run: |
+          nix --extra-experimental-features 'nix-command flakes' shell \
+            github:NixOS/nixpkgs/19160084b0cc42000496021458929aa1b5c34f81#emacs31 \
+            --command timeout 90 xvfb-run -a bash -ec '
+            emacs --init-directory "$PWD" --daemon=lazy-smoke
+            trap "emacsclient -s lazy-smoke -e \"(kill-emacs)\"" EXIT
+            emacsclient -s lazy-smoke -d "$DISPLAY" -c -n
+            emacsclient -s lazy-smoke -e "(load-file \"$PWD/scripts/smoke.el\")"
+          '
       - name: Check whitespace
         run: git diff --check
+
+  locked:
+    name: Strict locked installation
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jcs090218/setup-emacs@master
+        with:
+          version: "31.1"
+      - run: emacs --batch --load scripts/bootstrap.el --locked --grammars
+      - run: emacs -Q --batch --load scripts/verify-lock.el
+      - name: Test core workflows without a native terminal module
+        run: python3 scripts/test.py

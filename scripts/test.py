@@ -10,11 +10,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--offline-only", action="store_true", help="Check syntax and startup contracts without installed packages")
+parser.add_argument("--benchmark", action="store_true", help="Measure an isolated editing workflow after validation")
 parser.add_argument("--emacs", default=os.environ.get("EMACS", "emacs"), help="Emacs executable (default: EMACS or emacs)")
 args = parser.parse_args()
+if args.benchmark and args.offline_only:
+    parser.error("--benchmark needs installed packages")
 environment = {**os.environ, "LAZYEMACS_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 # Shell settings must not silently change which checks run or rewrite docs.
-for name in ("LAZYEMACS_TEST_SUITE", "LAZYEMACS_BYTE_COMPILE", "LAZYEMACS_UPDATE_DOCS",
+for name in ("LAZYEMACS_PREFLIGHT", "LAZYEMACS_TEST_SUITE", "LAZYEMACS_BYTE_COMPILE", "LAZYEMACS_UPDATE_DOCS",
              "LAZYEMACS_USER_DIR", "EMACSLOADPATH", "EMACSDATA", "EMACSDOC"):
     environment.pop(name, None)
 # Keep going after a failing suite so one run reports every failure.
@@ -61,11 +64,17 @@ if failures:
     # Syntax or startup contracts are broken; the suites would only repeat it.
     raise SystemExit(f"Failed: {', '.join(failures)}")
 if not args.offline_only:
+    run("scripts/check.el", label="package preflight", extra={"LAZYEMACS_PREFLIGHT": "1"})
+    if failures:
+        raise SystemExit("Install dependencies once with emacs --batch --load scripts/bootstrap.el --grammars")
     # Needs installed packages; compiles into a temporary directory.
     run("scripts/check.el", label="byte compilation", extra={"LAZYEMACS_BYTE_COMPILE": "1"})
     for suite in sorted((ROOT / "tests").glob("*-tests.el")):
         if suite.name != "distribution-tests.el":
             run("scripts/integration.el", suite)
+    if args.benchmark:
+        run("scripts/integration.el", label="workflow timings",
+            extra={"LAZYEMACS_TEST_SUITE": "../scripts/benchmark.el"})
 if failures:
     raise SystemExit(f"Failed: {', '.join(failures)}")
 print("All requested checks passed.", flush=True)

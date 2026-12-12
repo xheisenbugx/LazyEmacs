@@ -18,6 +18,12 @@ How the pieces fit together for everyday work. Every key is listed in
 
 ## Finding things
 
+On the dashboard, press <kbd>j</kbd> or <kbd>k</kbd> to move between actions
+and <kbd>RET</kbd> to open one. Use <kbd>?</kbd> for the tour and <kbd>:</kbd>
+to search actions. From a file, use <kbd>SPC h ?</kbd> and <kbd>SPC h a</kbd>.
+<kbd>SPC h I</kbd> describes a setting. <kbd>SPC h P</kbd> lists startup
+module times, library counts and garbage collections.
+
 Every picker is Vertico + Orderless + Consult: type space-separated words in
 any order, move with the arrows or <kbd>C-n</kbd>/<kbd>C-p</kbd>, and watch the
 preview update. Type <kbd>&lt;</kbd> and a letter to narrow mixed lists (for
@@ -33,10 +39,11 @@ with `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, or
 
 ## Search and replace across a project
 
-1. <kbd>SPC s r</kbd> and type the search. Results stream in from ripgrep.
+1. Press <kbd>SPC s r</kbd> and type the search. Local searches use grep
+   when ripgrep is unavailable.
 2. Press <kbd>RET</kbd>. The results become an editable grep buffer.
 3. Edit the lines with any Vim command, including <kbd>:s</kbd> and macros.
-4. <kbd>\\ c</kbd> writes the edits into the source buffers. Save them with
+4. <kbd>\\ c</kbd> finishes editing and counts changed file buffers. Save them with
    <kbd>SPC f s</kbd> or `M-x save-some-buffers`.
 
 Edits apply to the source buffers immediately; there is no rollback other than
@@ -82,6 +89,11 @@ Enable them together with `(setq my/lsp-visual-extras t)` in `user/early.el`,
 or inlay hints alone with <kbd>SPC u h</kbd>.
 
 ## Debugging
+
+<kbd>SPC d g</kbd> uses the local `my/debug-profiles` alist when configured.
+It accepts the same named configurations as `dape-configs` and otherwise uses
+Dape's defaults. Review project-local profiles before allowing them, since
+adapters can launch programs.
 
 LazyEmacs uses [Dape](https://github.com/svaante/dape), a Debug Adapter Protocol
 client like nvim-dap. Install the adapter for your language first:
@@ -147,6 +159,8 @@ with a reviewed `.dir-locals.el`:
 
 | Keys | Runs |
 |---|---|
+| <kbd>SPC t e</kbd> | Browse test files, likely definitions and the last result |
+| <kbd>SPC t F</kbd> | Rerun failures recorded by pytest or Jest |
 | <kbd>SPC t t</kbd> | The current file |
 | <kbd>SPC t r</kbd> | The test around point (JS/TS needs the tree-sitter grammar) |
 | <kbd>SPC t T</kbd> | The whole suite |
@@ -154,7 +168,9 @@ with a reviewed `.dir-locals.el`:
 
 Python uses the project's `.venv` when present, then `uv run` for uv projects
 (without syncing), then `python` on `PATH`. JavaScript runners must already be
-installed in the project. Test history and output are kept per project and
+installed in the project. The nearest manifest determines the working
+directory. Manager selection checks `packageManager` and lockfiles at each
+level up to the project root, with the closest override winning. Test history and output are kept per project and
 separately from other tasks.
 
 Opening a project never runs anything; commands only run when you choose them.
@@ -174,6 +190,10 @@ The tab bar, always shown, holds the current session and its layouts; the
 mode line shows the session name.
 
 ### Connecting
+
+<kbd>SPC p w</kbd> shows open and saved sessions. In the picker, press
+<kbd>M-.</kbd> for a read-only list of layouts and files. Git worktrees
+and zoxide paths refresh in the background.
 
 <kbd>s-p</kbd>, <kbd>SPC TAB g</kbd>, and <kbd>SPC p p</kbd> (also
 <kbd>SPC f p</kbd> and <kbd>p</kbd> on the start screen) open one picker, in
@@ -235,7 +255,9 @@ Each session is saved to its own file in `var/sessions/`: its layouts, the
 files, Dired directories, and terminal directories they show, its project
 directory, and when you last used it. Sessions are saved when you switch away,
 detach, after a minute of idle time, and on exit, and they load only when you
-connect. Missing files and directories are skipped.
+connect. Remote files and directories offer a reconnect button. If part of
+a layout cannot open, autosave pauses for that session. Review the affected
+tabs before accepting a replacement with `M-x lazyemacs-sesh-save`.
 
 When Emacs starts, it reopens the sessions that were open when it exited, with
 the same one selected. Start with `--no-desktop` to skip that once, or set
@@ -246,7 +268,10 @@ the same one selected. Start with `--no-desktop` to skip that once, or set
 | <kbd>SPC q s</kbd> | Reopen the sessions open at the last exit |
 | <kbd>SPC q l</kbd> | Reopen the most recently used closed session |
 | <kbd>SPC q S</kbd> | Save every open session now |
-| <kbd>SPC q d</kbd> | Don't save sessions for the rest of this run |
+| <kbd>SPC q d</kbd> | Pause saving for all sessions until exit or <kbd>SPC q S</kbd> |
+| <kbd>SPC q v</kbd> | Create a named snapshot |
+| <kbd>SPC q V</kbd> | Recover a version in another session. With a prefix, recover one layout |
+| <kbd>SPC q t</kbd> | List project approvals and revoke one |
 | <kbd>SPC q i</kbd> | Import the desktop saved by earlier LazyEmacs versions |
 
 Processes are never restored: a saved terminal comes back as a placeholder
@@ -254,8 +279,9 @@ where <kbd>RET</kbd> starts a fresh shell.
 
 Each session has a lock file, so two Emacs processes can work on different
 sessions. Connecting to a session that another running Emacs owns stops with
-a message naming that process; a lock left by an Emacs that crashed is
-ignored.
+a message naming that process. A verified stale local lock can be reclaimed.
+Unknown and foreign owners retain their locks. See the [upgrade notes](migration.md)
+for interrupted writes and history retention.
 
 **Upgrading:** earlier versions saved one desktop for everything. It is not
 read automatically; run <kbd>SPC q i</kbd> (`lazyemacs-sesh-import-desktop`)
@@ -379,6 +405,11 @@ so add to it and press <kbd>RET</kbd>.
 
 ### Reviewing and finishing
 
+<kbd>SPC a C</kbd> compares commits in two worktrees of the same repository.
+Before removing a worktree, <kbd>SPC a x</kbd> shows the branch, Git status and
+unsaved buffers. If Git refuses removal, resolve the cause and retry the
+same action on the stopped task.
+
 - <kbd>SPC a r</kbd> opens the agent's changes in Magit: for a worktree task,
   everything since it branched, committed or not.
 - <kbd>SPC a c</kbd> pushes the branch and opens a pull request with the GitHub
@@ -392,8 +423,10 @@ so add to it and press <kbd>RET</kbd>.
 
 Sessions save their agents. Quitting Emacs or <kbd>SPC a k</kbd> stops an
 agent; it comes back as a placeholder in its tab where <kbd>RET</kbd> (or
-<kbd>SPC a R</kbd>) resumes the conversation: `claude --resume` with the
-agent's own conversation id, or `codex resume --last` in its directory.
+<kbd>SPC a R</kbd>) resumes the conversation. Claude uses the saved conversation
+ID. Codex uses a recorded UUID when available. Set one with <kbd>SPC a I</kbd>.
+Without one, LazyEmacs asks before using `codex resume --last`, which could
+open a different chat from the same directory.
 Detaching a session (<kbd>SPC TAB d</kbd>) leaves its agents running.
 
 Add other agents to `lazyemacs-agents`:
@@ -427,6 +460,9 @@ for custom objects.
 
 ## Notes and mail
 
+<kbd>SPC o p</kbd> captures a task with its source link in a project-specific
+agenda file. <kbd>SPC o s</kbd> searches your notes and project tasks.
+
 Org files live in `lazyemacs-org-directory` (default `~/org/`).
 <kbd>SPC o c</kbd> captures a task, note, or journal entry; <kbd>SPC o a</kbd>
 opens the agenda; <kbd>SPC o d</kbd> opens a daily dashboard of important
@@ -437,7 +473,10 @@ Mail through mu4e is optional; see [configuration.md](configuration.md#mail).
 
 ## Performance choices
 
-These defaults keep typing and pickers responsive on large projects:
+The `balanced` preset retains the previous 1 GiB active GC threshold and
+15-second idle delay. `low-memory` uses 128 MiB and 3 seconds. `throughput`
+uses 1.5 GiB and 20 seconds. Allocation thresholds do not cap process memory. Use <kbd>SPC d p p</kbd> before and after a slow action for a
+CPU and allocation profile.
 
 - Previews wait for a short pause (0.2 s in the same buffer, 0.4 s for files and
   LSP results). Project-wide grep previews on demand with <kbd>M-.</kbd>.
