@@ -6,6 +6,9 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ### Reliability review
 
+- Add tested practical configuration examples for startup options, extras,
+  personal keys, Python mode and a notes session, linked from the guides.
+
 - Killing a session leaves Dirvish directory-fetch buffers alive until their
   asynchronous callbacks finish, preventing deleted-buffer errors.
 

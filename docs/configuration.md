@@ -6,6 +6,7 @@ LazyEmacs keeps your settings apart from the distribution, like LazyVim's
 
 - [Your files](#your-files)
 - [Options](#options)
+- [Tested practical examples](examples.md)
 - [Recipes](#recipes)
 - [Extras](#extras)
 - [Package lockfile](#package-lockfile)
@@ -66,6 +67,10 @@ Any installed theme works (`SPC u C` previews them). Themes from other packages
 need a `use-package` declaration in `config.el`.
 
 ## Recipes
+
+For copyable files with prerequisites, expected results and verification, see
+[practical examples](examples.md): startup overrides, extras, a separate user
+key prefix, a Python mode override and a two-tab notes session.
 
 All of these go in `user/config.el`.
 

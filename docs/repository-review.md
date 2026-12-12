@@ -215,3 +215,69 @@ this real-fetch regression as a compatibility check.
 
 The repaired session suite passes 39/39 tests, including the gated fetch;
 ten independent repetitions passed (390 tests, no skips or sentinel errors).
+
+## Architecture assessment and practical examples
+
+The repository already has a coherent design: explicit ordered modules,
+package.el/use-package declarations, centralized key tables, native language
+fallbacks, and optional extras. The most useful improvements in this PR are
+boundary repairs—exports, subprocess isolation, parser installation results,
+and ownership/lifecycle checks—not another configuration framework.
+
+### What this PR ships
+
+[Practical examples](examples.md), linked from README and configuration docs,
+add two copyable files under `examples/`. They demonstrate early options,
+extras plus a late adjustment, deferred Org configuration, an uppercase
+personal prefix, a private Python mode remapping, and a two-tab notes session.
+The test loads those exact files through actual startup in a fresh disposable
+Emacs, checks Evil normal/insert/visual key resolution, and exercises the
+session declaration. An initial draft using lowercase `C-c u` was rejected
+by the check because that is already the UI menu; the shipped uppercase
+prefix preserves the existing keys. Archive tests require the examples and
+guide. No distributed key table changed, so keymap regeneration is unnecessary.
+
+| Area | Evidence and assessment |
+|---|---|
+| Documentation | Installation, workflows and generated keymaps are unusually detailed for a personal distribution. Configuration previously offered mostly commented snippets without a complete, exercised path from file placement to expected behavior. The new guide fills that gap; screenshots, graphical onboarding and live server troubleshooting remain unverified. |
+| Module boundaries | Feature modules are understandable and the ordered loader makes dependencies visible. `init-distribution` remains usable without the session/package stack; shared process status belongs there because doctor and sessions need identical semantics. `init-sesh` combines persistence, locks, session selection and actions in one large file, so future growth deserves care; moving code now would obscure the confirmed fixes. |
+| Startup and lazy loading | Dirvish is intentionally eager to install Dired advice before first use; Evil/keymaps and UI are foundational. Fresh startup leaves lsp-mode, Magit, Apheleia, Org and Ghostel deferred. The measured medians above show no speedup. Asynchronous work still has lifecycle costs: the macOS failure came from a later session kill, not slow startup. |
+| Core/extras/user precedence | Early options, two Customize loads, modules, extras and final user config are explicit but require documentation. The examples demonstrate extras enabled early and overridden late. Keep the extra data file additive; changing to replacement semantics would silently disable users' configured bundles. |
+| Maintainability/testability | Existing ERT suites cover real package integration and key precedence, not merely definitions. Offline contracts and Python archive/runner tests give fast boundary checks. The gated real fetch proves ordering without relying on macOS scheduling luck. Batch tests still cannot establish terminal/GUI behavior or server correctness. |
+| Doctor/onboarding | Offline diagnosis is valuable before installation and must stay lightweight. Shared conservative process probing eliminates contradictory lock advice. Missing tools, build prerequisites and package state are reported; the doctor is not an automated repair engine and should not silently install tools or remove unverifiable locks. |
+| LazyVim parity | Leader groups and tests document intended parity while preserving Emacs editing conventions. Full behavioral equivalence is neither established nor desirable for every feature; retain documented differences, Emacs mode keys and explicit user prefixes. Eglot is not a missing module: lsp-mode is the configured client. |
+| Portability/packaging/CI | Source-only export now includes extras, lock, launcher and examples without private state. POSIX member names and explicit launcher permissions are tested with Windows-like source fixtures; recent real Windows jobs pass. Linux also passes. macOS exposed an asynchronous integration defect missed by ordinary local runs, reinforcing the value of keeping all six checks. Licensing remains unresolved and is an owner decision. |
+
+### Prioritized optional follow-ups, not shipped refactors
+
+| Priority | Follow-up and benefit | Cost / reason to defer |
+|---|---|---|
+| High | Small manual matrix for graphical startup, terminal keys, clipboard, daemon reconnect, live language server and first install. Closes the largest evidence gaps. | Requires real supported environments and external tools; batch mocks cannot certify these. |
+| High | Design atomic session lock acquisition with stale-lock recovery and explicit ownership. Prevents simultaneous check/write races. | Needs a concurrency protocol and multi-process tests, including network filesystems; substantially broader than the conservative liveness fix. |
+| Medium | Introduce a small session persistence/ownership boundary if another feature expands `init-sesh`. Makes isolated state tests easier. | First document invariants and callers; moving every helper now adds review churn without a measured behavioral gain. |
+| Medium | Align grammar cache paths across supported Emacs builds and record cache-hit/install time. Could reduce CI bootstrap cost. | Current `var/treesit` vs `tree-sitter` difference must be checked on all platforms; no performance saving is measured yet. |
+| Medium | Add optional-extra compilation and explicit upstream-warning inventory. Improves coverage beyond top-level modules. | Optional dependencies and third-party warning ownership need separation; do not turn an upstream warning backlog into ignored project warnings. |
+| Medium | Document reproducible package/grammar provenance beyond the lock comparison file. Improves repeatability when archives move. | Immutable artifacts, retention and licensing need an owner policy; a wholesale package-manager migration is not justified. |
+| Low | Extend the tested examples to one real formatter/LSP setup and screenshots. Helps new users connect prerequisites to results. | Needs external tool version policy and graphical review; the shipped examples deliberately run without those dependencies. |
+
+Leave the package manager, single LSP client, explicit module order, centralized
+key tables and working completion stack alone. No evidence here supports a
+framework rewrite, blanket lazy-loading conversion, extra compatibility layer,
+or claimed startup optimization. Keep functional changes small enough that a
+regression can distinguish the old and new behavior.
+
+### Final validation after the fetch repair and examples
+
+On the same isolated macOS arm64 / Emacs 31.1 setup,
+`python3 scripts/test.py` passed **177 ERT + 4 Python tests, zero skipped**,
+including syntax/read checks, warning-free project byte compilation, the
+real-fetch regression, disposable example startup and archive assertions.
+Explicit native compilation passed all 29 non-mail top-level modules without
+warnings. Optional mu4e compilation remains excluded because it is absent;
+extras remain outside the compiler loops. Ten separate session-suite runs
+passed 390/390 checks. `git diff --check` passed. No graphical testing or live
+LSP session was performed, and no new startup speedup is claimed.
+
+The next feature-branch CI run must verify the targeted macOS repair and the
+new examples on all three platforms; six green checks and independent review
+are still required. The PR remains draft.

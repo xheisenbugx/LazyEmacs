@@ -66,6 +66,8 @@ class ExportTests(unittest.TestCase):
                              for path in (ROOT / "lisp/extras").glob("*.el")]
                 required += [path.relative_to(ROOT).as_posix()
                              for path in (ROOT / "tests").glob("test_*.py")]
+                required += ["examples/workflow-early.el", "examples/workflow-config.el",
+                             "docs/examples.md", "tests/examples-tests.el"]
                 self.assertFalse({"LazyEmacs/" + name for name in required} - names)
                 self.assertTrue(archive.getmember("LazyEmacs/bin/lazyemacs-connect").mode & 0o111)
                 self.assertFalse(any(name.startswith("LazyEmacs/" + private + "/")
