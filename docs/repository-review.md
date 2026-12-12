@@ -182,3 +182,36 @@ runs did not reproduce this asynchronous directory-fetch failure; no speculative
 Dirvish change was made. The next CI run and independent review must verify
 the pushed revision, including whether that macOS failure recurs. GUI, other
 interactive scenarios, and atomic-locking limitations remain unchanged.
+
+## macOS asynchronous directory-fetch repair
+
+Runs `48930525752` (job `150491406360`) and `48931276610` (job
+`150493876417`) abort at the same point: after the first 15 session tests,
+while the next lock test waits for a child Emacs. Both runs passed the Linux
+and Windows integration jobs and all three offline jobs. The Windows export
+repairs are therefore verified in both Windows jobs, not just simulated.
+
+A disposable real Dirvish fetch delayed before producing output reproduces
+`Fetch dir data failed with error: (error Selecting deleted buffer)` on
+pre-fix head `9727ac78b69f69dc0240df7ee4a3c18d62115647`. The fetch output
+buffer inherits the project directory, so session kill incorrectly includes
+it among project buffers. Killing its process leaves a pending sentinel
+without its output buffer; the fetch sentinel can then continue into the VC
+fetch with missing data. This explains why an unrelated later test that
+services process output exposes the earlier lifecycle violation. The deleted
+buffer error was reproduced locally; the subsequent VC end-of-file cascade
+was observed in CI, not separately forced locally.
+
+The new regression gates the actual child fetch on a disposable file, asserts
+that the still-running worker is not a kill candidate, closes the session,
+releases the child, and verifies that its normal sentinel disposes of the
+output buffer. It fails on unchanged original base `4677e111` and pre-fix PR
+head, then passes after excluding Dirvish's `*dirvish-batch*` buffers from
+session kill. Ordinary session terminal/process buffers are still killed by
+the existing regression. No sentinel errors are suppressed in product code,
+no package implementation is copied, and no suite is disabled. The exclusion
+uses Dirvish's existing temporary-buffer prefix; package upgrades should keep
+this real-fetch regression as a compatibility check.
+
+The repaired session suite passes 39/39 tests, including the gated fetch;
+ten independent repetitions passed (390 tests, no skips or sentinel errors).

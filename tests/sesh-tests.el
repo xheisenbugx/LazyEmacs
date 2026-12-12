@@ -253,6 +253,51 @@
       ;; Killing never deletes the saved layout; forgetting does.
       (should-not (file-exists-p (lazyemacs-sesh--file "kill" ".lock"))))))
 
+(ert-deftest lazyemacs-sesh/kill-preserves-in-flight-directory-fetch ()
+  (lazyemacs-sesh-test
+    (let* ((root (lazyemacs-sesh-test-project "fetch" "a.txt"))
+           (gate (expand-file-name "release" lazyemacs-sesh-test-dir))
+           (make-process-function (symbol-function 'make-process))
+           workers)
+      (unwind-protect
+          (cl-letf (((symbol-function 'make-process)
+                     (lambda (&rest args)
+                       (when (equal (plist-get args :name) "dirvish")
+                         ;; Gate the real fetch, so session kill always overlaps it.
+                         (let ((command (copy-sequence (plist-get args :command))))
+                           (setcar (last command)
+                                   (format "(progn (while (not (file-exists-p %S)) (sleep-for 0.01)) %s)"
+                                           gate (car (last command))))
+                           (setq args (plist-put args :command command))))
+                       (let ((process (apply make-process-function args)))
+                         (when (equal (plist-get args :name) "dirvish")
+                           (push process workers))
+                         process))))
+            (lazyemacs-sesh-connect-to root)
+            (should workers)
+            (dolist (process workers)
+              (should (process-live-p process))
+              (should-not (memq (process-buffer process)
+                                (lazyemacs-sesh--kill-candidates "fetch" root))))
+            (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
+              (lazyemacs-sesh-kill "fetch"))
+            (write-region "" nil gate nil 'silent)
+            (let ((deadline (+ (float-time) 10)))
+              (while (and (seq-some #'process-live-p workers)
+                          (< (float-time) deadline))
+                (accept-process-output nil 0.01)))
+            (dolist (process workers)
+              (should-not (process-live-p process))
+              (should-not (buffer-live-p (process-buffer process)))))
+        ;; Also release/clean up on a failed assertion, without leaving children.
+        (write-region "" nil gate nil 'silent)
+        (dolist (process workers)
+          (when (process-live-p process)
+            (set-process-sentinel process #'ignore)
+            (delete-process process))
+          (when (buffer-live-p (process-buffer process))
+            (kill-buffer (process-buffer process))))))))
+
 (ert-deftest lazyemacs-sesh/kill-asks-first ()
   (lazyemacs-sesh-test
     (let ((root (lazyemacs-sesh-test-project "ask" "a.txt")))

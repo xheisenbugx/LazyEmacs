@@ -967,6 +967,10 @@ Connect again (s-p) to bring the layouts back."
        (let ((sessions (buffer-local-value 'lazyemacs-sesh--buffer-sessions buffer))
              (name-of (buffer-name buffer)))
          (and (not (string-prefix-p " " name-of))
+              ;; Dirvish owns these transient subprocess buffers.  They inherit
+              ;; the project directory, but its pending sentinels still need
+              ;; to read and dispose of them after the Dired buffer is closed.
+              (not (string-prefix-p "*dirvish-batch*" name-of))
               (not (member name-of '("*scratch*" "*Messages*")))
               (not (equal name-of (bound-and-true-p lazyemacs-dashboard-buffer-name)))
               (not (seq-intersection sessions others))

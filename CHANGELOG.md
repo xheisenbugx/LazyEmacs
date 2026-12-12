@@ -6,6 +6,9 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ### Reliability review
 
+- Killing a session leaves Dirvish directory-fetch buffers alive until their
+  asynchronous callbacks finish, preventing deleted-buffer errors.
+
 - Session liveness probes always use a verified local directory, including
   from remote buffers. Unsupported process APIs, unavailable local context,
   and empty command metadata preserve locks as unknown rather than stale.
