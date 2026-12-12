@@ -348,7 +348,7 @@
         called)
     (cl-letf (((symbol-function 'treesit-install-language-grammar)
                (lambda (&rest _) (setq called t))))
-      (lazyemacs-install-grammars)
+      (should-error (lazyemacs-install-grammars) :type 'user-error)
       (should-not called))))
 
 ;;; Generated keymap reference

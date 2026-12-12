@@ -3,6 +3,7 @@
 /eln-cache/
 *.elc
 *.eln
+__pycache__/
 
 # no-littering keeps generated configuration and state in these directories
 /etc/
