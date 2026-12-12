@@ -320,3 +320,56 @@ all 29 non-mail modules without warnings; optional mu4e remains excluded.
 `git diff --check` passed. Fresh cross-platform CI and independent re-review
 remain pending; the PR stays draft and existing interactive-validation gaps
 are unchanged.
+
+## Recurrent Windows owner-lifecycle timeout: diagnostic revision
+
+Head `4c3ebb5` passed Linux/macOS integration and all three offline jobs in run
+`48933773717`; both example tests passed on all platforms. Windows integration
+failed only `locks-protect-sessions-of-other-emacs` in job `150502100647`
+(5.127088 seconds). The coordinator's single permitted retry reproduced the
+same failure in job `150506936203` (5.146055 seconds). These are two real
+reproductions on the unchanged PR; no further unchanged rerun was requested.
+Three preceding Windows jobs passed that test in 0.185691–0.241797 seconds.
+The immediately preceding passing revision has identical session test and
+lock implementation files. Local unchanged-head testing passed 20 targeted
+runs and three full session suites, so macOS alone cannot resolve this.
+
+The existing timeout message was ambiguous: the predicate deliberately treats
+both `running` and `unknown` as owned. It does not prove that the original
+child survived termination. Emacs 31.1 `delete-process` immediately removes
+its process object; on Windows, `sys_kill` may post a window-close message or
+call asynchronous TerminateProcess. Windows process attributes use fresh
+Toolhelp snapshots, independently of the Lisp process object's status.
+Neither failing log recorded the target/own metadata or lock classification,
+so delayed termination, missing metadata and PID reuse cannot yet be separated.
+Sources: [Emacs process deletion](https://github.com/emacs-mirror/emacs/blob/emacs-31.1/src/process.c),
+[Windows signal handling](https://github.com/emacs-mirror/emacs/blob/emacs-31.1/src/w32proc.c),
+[Windows process attributes](https://github.com/emacs-mirror/emacs/blob/emacs-31.1/src/w32.c),
+and [Microsoft termination semantics](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess).
+
+This revision is **diagnostic, not a product fix**. The real owner-child test
+now records before-delete, after-delete and successful-stale observations;
+its existing five-second failure includes a fresh observation. Fields are
+PID, process-object status/exit code, target and own metadata availability,
+command category (Emacs/other/empty/missing), parent PID, thread count, start
+time, shared lock classification and whether the lock is still protected.
+Command strings/arguments, paths, usernames and error contents are never
+printed by the diagnostic helper. A fixture verifies exact allowed output
+and redaction, including absent metadata and probe errors.
+
+Observations are sequential, not atomic. Locally an immediately deleted
+process can still have Emacs metadata while its Lisp object is already
+`signal`; a later probe can be stale in the same observation. Extra probes
+also change timing, so a green diagnostic Windows run alone would not prove
+a repair. The next run is intended to collect evidence, especially at a
+failure deadline. No lock behavior, unknown-owner safety, timeout, lifecycle
+assertion or existing platform skip has changed. OS process-handle lifetime
+is not directly observable through this diagnostic helper.
+
+Local validation of the diagnostic revision: five independent session suites
+passed **200/200** tests, zero skips. The full isolated runner passed **179
+ERT + 4 Python tests**, zero skips, syntax/read checks and warning-free
+project byte compilation. `git diff --check` passed. No production module
+changed; the prior 29-module native compilation result was not rerun or
+presented as new evidence. Normal cross-platform CI, particularly Windows
+lifecycle output, and independent review remain pending.

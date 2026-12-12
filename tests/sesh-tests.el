@@ -141,6 +141,52 @@
                 :command (list (expand-file-name invocation-name invocation-directory)
                                "-Q" "--batch" "--eval" "(sleep-for 60)")))
 
+(defun lazyemacs-sesh-test-pid-metadata (pid)
+  "Return only safe process identity fields for local test PID.
+Never include command arguments, executable paths, user names or error data."
+  (let ((default-directory temporary-file-directory))
+    (condition-case nil
+        (let* ((attributes (process-attributes pid))
+               (command (alist-get 'comm attributes))
+               (start (alist-get 'start attributes)))
+          (list :available (and attributes t)
+                :command (cond ((not (stringp command)) 'missing)
+                               ((equal command "") 'empty)
+                               ((string-match-p "emacs" (downcase command)) 'emacs)
+                               (t 'other))
+                :parent (let ((value (alist-get 'ppid attributes)))
+                          (and (integerp value) value))
+                :threads (let ((value (alist-get 'thcount attributes)))
+                           (and (integerp value) value))
+                :start (and start (ignore-errors (float-time start)))))
+      (error 'probe-error))))
+
+(defun lazyemacs-sesh-test-owner-snapshot (owner)
+  "Describe OWNER and its test lock without exposing private metadata.
+These are sequential observations, not an atomic OS snapshot."
+  (list :pid (process-id owner)
+        :process-status (process-status owner)
+        :exit-status (process-exit-status owner)
+        :owner (lazyemacs-sesh-test-pid-metadata (process-id owner))
+        :self (lazyemacs-sesh-test-pid-metadata (emacs-pid))
+        :classification (lazyemacs-emacs-process-status (process-id owner))
+        :lock (if (lazyemacs-sesh--lock-owner "locked") 'protected 'unowned)))
+
+(ert-deftest lazyemacs-sesh/owner-diagnostics-redact-private-metadata ()
+  (cl-letf (((symbol-function 'process-attributes)
+             (lambda (_)
+               '((comm . "C:/private/emacs.exe") (args . "secret argument")
+                 (user . "private user") (ppid . 42) (thcount . 3)
+                 (start . (0 123 0 0))))))
+    (should (equal (lazyemacs-sesh-test-pid-metadata 123)
+                   '(:available t :command emacs :parent 42 :threads 3 :start 123.0))))
+  (cl-letf (((symbol-function 'process-attributes) (lambda (_) nil)))
+    (should (equal (lazyemacs-sesh-test-pid-metadata 123)
+                   '(:available nil :command missing :parent nil :threads nil :start nil))))
+  (cl-letf (((symbol-function 'process-attributes)
+             (lambda (_) (error "private error contents"))))
+    (should (eq (lazyemacs-sesh-test-pid-metadata 123) 'probe-error))))
+
 (ert-deftest lazyemacs-sesh/locks-protect-sessions-of-other-emacs ()
   ;; The real-process lifecycle check needs OS metadata support.  Synthetic
   ;; tests below cover conservative ownership when the API is unsupported.
@@ -161,11 +207,22 @@
             (should-error (lazyemacs-sesh-connect-to "locked") :type 'user-error)
             (should-not (lazyemacs-sesh--live-p "locked"))
             (should-error (lazyemacs-sesh-forget "locked") :type 'user-error)
+            ;; Keep observations around the existing synchronization boundary;
+            ;; a timeout can mean running OR unknown, not necessarily no exit.
+            (message "Owner lifecycle before-delete: %S"
+                     (lazyemacs-sesh-test-owner-snapshot owner))
             ;; Once that Emacs exits, its lock is stale and is ignored.
             (delete-process owner)
+            (message "Owner lifecycle after-delete: %S"
+                     (lazyemacs-sesh-test-owner-snapshot owner))
             (while (process-live-p owner) (accept-process-output nil 0.05))
-            (with-timeout (5 (ert-fail "Owner process did not exit"))
+            (with-timeout
+                (5 (ert-fail
+                    (list "Owner did not become stale before deadline"
+                          (lazyemacs-sesh-test-owner-snapshot owner))))
               (while (lazyemacs-sesh--pid-alive-p (process-id owner)) (sleep-for 0.05)))
+            (message "Owner lifecycle stale: %S"
+                     (lazyemacs-sesh-test-owner-snapshot owner))
             (should-not (lazyemacs-sesh--lock-owner "locked"))
             (lazyemacs-sesh-connect-to "locked")
             (should (lazyemacs-sesh--live-p "locked"))

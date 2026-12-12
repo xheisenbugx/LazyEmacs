@@ -6,6 +6,9 @@ All notable changes to LazyEmacs. Dates are release dates (YYYY-MM-DD).
 
 ### Reliability review
 
+- Add sanitized lifecycle diagnostics to the real-child session lock test
+  to investigate a recurrent Windows timeout without changing lock safety.
+
 - Run the complete example startup checks on Emacs builds without native
   compilation, while retaining isolated native caches on supported builds.
 
